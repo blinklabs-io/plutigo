@@ -22,8 +22,7 @@ For a FLAT-encoded on-chain script, decode with
 the term on a machine built with `cek.NewMachine`. See `ExampleNewMachine`.
 
 `cek.NewMachine` requires an `EvalContext`; it panics on nil or on a context
-whose machine costs would not deplete the budget. Use
-`cek.NewDefaultEvalContext` where the default cost model is intended.
+with a negative machine cost. Use `cek.NewDefaultEvalContext` where the default cost model is intended.
 
 ## Protocol versions and EvalContext
 
@@ -32,10 +31,11 @@ major version. Build one per distinct (language, protocol major, cost model
 parameters) and reuse it: it is immutable and safe to share across goroutines.
 
 - `cek.NewEvalContext(language, protoVersion, params)` builds the context from
-  the ledger's cost model parameters. It rejects a model whose recurring step
-  costs are not positive or whose startup cost is negative. A parameter list
-  shorter than the language's name list has the missing tail costed at the
-  maximum, as the reference implementation does. See `ExampleNewEvalContext`.
+  the ledger's cost model parameters. It rejects a model with a negative step
+  or startup cost; zero step costs are accepted, as in the reference. A
+  parameter list shorter than the language's name list has the missing tail
+  costed at the maximum, as the reference implementation does. See
+  `ExampleNewEvalContext`.
 - `cek.NewDefaultEvalContext(language, protoVersion)` uses the default cost
   model and is meant for tests and tooling, not for ledger validation.
 
