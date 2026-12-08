@@ -22,7 +22,10 @@ For a FLAT-encoded on-chain script, decode with
 the term on a machine built with `cek.NewMachine`. See `ExampleNewMachine`.
 
 `cek.NewMachine` requires an `EvalContext`; it panics on nil or on a context
-with a negative machine cost. Use `cek.NewDefaultEvalContext` where the default cost model is intended.
+with a negative machine cost. Use `cek.NewDefaultEvalContext` where the
+default cost model is intended. A cost model may set step costs to zero, under
+which a non-terminating script never exhausts its budget; evaluate untrusted
+scripts with `RunContext` and a context that bounds the run.
 
 ## Protocol versions and EvalContext
 

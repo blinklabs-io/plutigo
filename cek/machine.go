@@ -1517,6 +1517,10 @@ func (m *Machine[T]) SetExBudget(budget ExBudget) {
 // the budget and its Available the remaining budget before that charge, so
 // m.ExBudget == Available - Requested. These are the ledger's numbers for any
 // slippage that selects DefaultSlippage (0, 1 and 200).
+//
+// Run cannot be canceled. Under a cost model whose step costs are zero, a
+// non-terminating term never exhausts the budget, so evaluate untrusted terms
+// with [Machine.RunContext] and a context that bounds the run.
 func (m *Machine[T]) Run(term syn.Term[T]) (syn.Term[T], error) {
 	return m.runContext(context.Background(), false, term, nil, false)
 }
