@@ -15,6 +15,8 @@
 package cek
 
 import (
+	"context"
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -46,7 +48,7 @@ func paramIndex(t *testing.T, names []string, name string) int {
 	return -1
 }
 
-func TestNewEvalContextRejectsNonPositiveRecurringStepCosts(t *testing.T) {
+func TestNewEvalContextRejectsNegativeRecurringStepCosts(t *testing.T) {
 	t.Parallel()
 
 	version := lang.LanguageVersionV3
@@ -61,7 +63,7 @@ func TestNewEvalContextRejectsNonPositiveRecurringStepCosts(t *testing.T) {
 
 	for _, step := range recurringStepCostParams {
 		for _, suffix := range []string{"exBudgetCPU", "exBudgetMemory"} {
-			for _, value := range []int64{0, -1} {
+			for _, value := range []int64{-1} {
 				param := step + "-" + suffix
 				t.Run(param, func(t *testing.T) {
 					t.Parallel()
@@ -108,14 +110,84 @@ func TestNewMachineRejectsUnvalidatedCostModel(t *testing.T) {
 
 	defer func() {
 		if recover() == nil {
-			t.Fatal("NewMachine accepted a zero-cost evaluation context")
+			t.Fatal("NewMachine accepted a negative machine cost")
 		}
 	}()
 	NewMachine[syn.DeBruijn](
 		lang.LanguageVersionV3,
 		0,
-		&EvalContext{SemanticsVariant: SemanticsVariantC, ProtoMajor: 11},
+		&EvalContext{
+			CostModel: CostModel{
+				machineCosts: MachineCosts{variable: ExBudget{Cpu: -1}},
+			},
+			SemanticsVariant: SemanticsVariantC,
+			ProtoMajor:       11,
+		},
 	)
+}
+
+// The reference machine applies machine step costs without checking them, so
+// zero step charges are a valid model: only the startup cost is spent.
+func TestZeroMachineStepCostsEvaluate(t *testing.T) {
+	t.Parallel()
+
+	version := lang.LanguageVersionV3
+	names := lang.GetParamNamesForVersion(version)
+	params := synthCostModelParams(names)
+	for _, step := range recurringStepCostParams {
+		for _, suffix := range []string{"exBudgetCPU", "exBudgetMemory"} {
+			params[paramIndex(t, names, step+"-"+suffix)] = 0
+		}
+	}
+	evalCtx, err := NewEvalContext(version, ProtoVersion{Major: 11}, params)
+	if err != nil {
+		t.Fatalf("zero step costs rejected: %v", err)
+	}
+	startup := ExBudget{
+		Cpu: params[paramIndex(t, names, "cekStartupCost-exBudgetCPU")],
+		Mem: params[paramIndex(t, names, "cekStartupCost-exBudgetMemory")],
+	}
+	const src = `(program 1.1.0 [ (lam x x) (con integer 1) ])`
+	_, consumed, err := EvaluateText(
+		t.Context(),
+		src,
+		version,
+		evalCtx,
+		ExBudget{Cpu: 10_000_000, Mem: 10_000_000},
+	)
+	if err != nil {
+		t.Fatalf("EvaluateText: %v", err)
+	}
+	if consumed != startup {
+		t.Fatalf("consumed %+v, want startup cost only %+v", consumed, startup)
+	}
+}
+
+// With zero step costs a divergent term never exhausts its budget, so the
+// caller's context is the only bound and the run must still observe it.
+func TestZeroMachineStepCostsDivergentRunStopsOnCancellation(t *testing.T) {
+	t.Parallel()
+
+	version := lang.LanguageVersionV3
+	names := lang.GetParamNamesForVersion(version)
+	params := synthCostModelParams(names)
+	for _, step := range recurringStepCostParams {
+		for _, suffix := range []string{"exBudgetCPU", "exBudgetMemory"} {
+			params[paramIndex(t, names, step+"-"+suffix)] = 0
+		}
+	}
+	evalCtx, err := NewEvalContext(version, ProtoVersion{Major: 11}, params)
+	if err != nil {
+		t.Fatalf("zero step costs rejected: %v", err)
+	}
+	machine := NewMachine[syn.DeBruijn](version, 0, evalCtx)
+	machine.ExBudget = ExBudget{Cpu: 10_000_000, Mem: 10_000_000}
+	ctx := &cancelAfterChecksContext{limit: 64, done: make(chan struct{})}
+
+	_, err = machine.RunContext(ctx, divergentTerm())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RunContext() error = %v, want context.Canceled", err)
+	}
 }
 
 func TestNewMachineRejectsNilEvalContext(t *testing.T) {

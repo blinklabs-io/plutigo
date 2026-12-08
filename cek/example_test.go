@@ -122,14 +122,14 @@ func ExampleNewMachine() {
 }
 
 // NewEvalContext builds the context from the ledger's cost model parameters
-// and rejects a model under which evaluation would not consume budget.
+// and rejects a model with a negative machine cost.
 func ExampleNewEvalContext() {
 	names := lang.GetParamNamesForVersion(lang.LanguageVersionV3)
 	params := make([]int64, len(names))
 	for i, name := range names {
 		params[i] = 1_000
 		if name == "cekVarCost-exBudgetCPU" {
-			params[i] = 0
+			params[i] = -1
 		}
 	}
 
@@ -140,7 +140,7 @@ func ExampleNewEvalContext() {
 	)
 	fmt.Println(err)
 	// Output:
-	// build cost model: cekVarCost-exBudgetCPU is 0, must be at least 1
+	// build cost model: cekVarCost-exBudgetCPU is -1, must be at least 0
 }
 
 // Evaluation failures carry typed errors so a caller can tell an exhausted

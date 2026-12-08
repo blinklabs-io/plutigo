@@ -910,9 +910,9 @@ const DefaultSlippage uint32 = 200
 // select DefaultSlippage. The slippage does not affect evaluation speed, and
 // a failed run is never evaluated twice.
 //
-// NewMachine panics if evalContext is nil or carries machine costs that would
-// not deplete the budget. Build the context with [NewEvalContext], or with
-// [NewDefaultEvalContext] where the default cost model is intended.
+// NewMachine panics if evalContext is nil or carries a negative machine cost.
+// Build the context with [NewEvalContext], or with [NewDefaultEvalContext]
+// where the default cost model is intended.
 func NewMachine[T syn.Eval](
 	version lang.LanguageVersion,
 	slippage uint32,
@@ -1517,6 +1517,10 @@ func (m *Machine[T]) SetExBudget(budget ExBudget) {
 // the budget and its Available the remaining budget before that charge, so
 // m.ExBudget == Available - Requested. These are the ledger's numbers for any
 // slippage that selects DefaultSlippage (0, 1 and 200).
+//
+// Run cannot be canceled. Under a cost model whose step costs are zero, a
+// non-terminating term never exhausts the budget, so evaluate untrusted terms
+// with [Machine.RunContext] and a context that bounds the run.
 func (m *Machine[T]) Run(term syn.Term[T]) (syn.Term[T], error) {
 	return m.runContext(context.Background(), false, term, nil, false)
 }
@@ -3220,7 +3224,7 @@ func (m *Machine[T]) countStep(step StepKind) bool {
 // StepKind order, failing at the first charge that overdraws the budget.
 func (m *Machine[T]) spendUnbudgetedSteps() error {
 	if m.stepBatchFits && !DebugBudget {
-		// Step costs are positive, so when the whole batch fits the budget
+		// Step costs are not negative, so when the whole batch fits the budget
 		// every charge in the ordered loop below fits too, and the loop
 		// would only subtract the same total. stepBatchFits guarantees the
 		// total cannot overflow, so it is summed without saturation.

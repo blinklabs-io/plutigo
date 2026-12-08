@@ -64,14 +64,14 @@ func divergentCase(t *testing.T) Case {
 	}, nil)
 }
 
-func paramsWithZeroedStepCost(t *testing.T) []int64 {
+func paramsWithNegativeStepCost(t *testing.T) []int64 {
 	t.Helper()
 	names := lang.GetParamNamesForVersion(lang.LanguageVersionV1)
 	params := make([]int64, len(names))
 	for i, name := range names {
 		params[i] = 1_000 + int64(i)
 		if name == "cekVarCost-exBudgetCPU" {
-			params[i] = 0
+			params[i] = -1
 		}
 	}
 	return params
@@ -81,7 +81,7 @@ func TestLoadRejectsInvalidCostModelParameters(t *testing.T) {
 	t.Parallel()
 
 	replayCase := successfulCase(t)
-	replayCase.CostModel = CostModel{Parameters: paramsWithZeroedStepCost(t)}
+	replayCase.CostModel = CostModel{Parameters: paramsWithNegativeStepCost(t)}
 	encoded, err := json.Marshal(validCorpus(replayCase))
 	if err != nil {
 		t.Fatalf("json.Marshal() failed: %v", err)

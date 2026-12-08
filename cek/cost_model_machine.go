@@ -78,10 +78,10 @@ func (mc *MachineCosts) update(param string, val int64) error {
 	return nil
 }
 
-// validate rejects machine costs under which evaluation could fail to consume
-// budget: every step kind must charge a positive amount of both CPU and memory
-// so that a recurring step always depletes the budget, and the one-off startup
-// charge must not be negative so that it cannot increase it.
+// validate rejects negative machine costs, which would increase the budget.
+// Zero step charges are accepted: the reference machine applies the ledger's
+// step costs unchecked, and a script that never exhausts its budget is
+// bounded by the caller's context.
 func (mc MachineCosts) validate() error {
 	if err := mc.startup.validateCharge("cekStartupCost", 0); err != nil {
 		return err
@@ -101,7 +101,7 @@ func (mc MachineCosts) validate() error {
 		{"cekCaseCost", mc.ccase},
 	}
 	for _, step := range steps {
-		if err := step.budget.validateCharge(step.name, 1); err != nil {
+		if err := step.budget.validateCharge(step.name, 0); err != nil {
 			return err
 		}
 	}
