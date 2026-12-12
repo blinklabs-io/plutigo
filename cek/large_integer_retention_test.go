@@ -1,0 +1,130 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cek
+
+import (
+	"context"
+	"runtime"
+	rtdebug "runtime/debug"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/blinklabs-io/plutigo/lang"
+	"github.com/blinklabs-io/plutigo/syn"
+)
+
+// heapSamplingContext forces a collection and records the live heap each time
+// the machine polls it. The machine is stopped inside the poll, so the sample
+// sees exactly the values it still references. The final poll, made while
+// the result is discharged, sees everything the run's arenas still hold.
+type heapSamplingContext struct {
+	done chan struct{}
+	peak uint64
+}
+
+func (c *heapSamplingContext) Deadline() (time.Time, bool) {
+	return time.Time{}, false
+}
+func (c *heapSamplingContext) Done() <-chan struct{} { return c.done }
+func (c *heapSamplingContext) Value(any) any         { return nil }
+func (c *heapSamplingContext) Err() error {
+	runtime.GC()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	c.peak = max(c.peak, ms.HeapAlloc)
+	return nil
+}
+
+// Not t.Parallel: the test sets the process-wide GC percent and reads
+// process-wide heap statistics.
+func TestLargeIntegerIntermediatesAreCollectableDuringRun(t *testing.T) {
+	const (
+		squarings = 19
+		steps     = 60
+	)
+
+	// Alternating add and subtract makes every other result zero, which keeps
+	// the storage of its operands although it is short.
+	//
+	// The seed is squared to 3^(2^19), about 100 KB. Each add and subtract
+	// then yields an integer of about that size, so the live set is a few
+	// integers while the results allocated over the run total steps times
+	// that.
+	var src strings.Builder
+	src.WriteString("(program 1.1.0 [ (lam c ")
+	for i := 0; i < steps; i++ {
+		op := "addInteger"
+		if i%2 == 1 {
+			op = "subtractInteger"
+		}
+		src.WriteString("[ [ (builtin " + op + ") ")
+	}
+	src.WriteString("c")
+	for i := 0; i < steps; i++ {
+		src.WriteString(" ] c ]")
+	}
+	src.WriteString(") ")
+	for i := 0; i < squarings; i++ {
+		src.WriteString("[ (lam x [ [ (builtin multiplyInteger) x ] x ]) ")
+	}
+	src.WriteString("(con integer 3)")
+	for i := 0; i < squarings; i++ {
+		src.WriteString(" ]")
+	}
+	src.WriteString(" ])")
+
+	program, err := syn.Parse(src.String())
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	deBruijn, err := syn.NameToDeBruijn(program)
+	if err != nil {
+		t.Fatalf("NameToDeBruijn: %v", err)
+	}
+	evalCtx := NewDefaultEvalContext(
+		lang.LanguageVersionV3,
+		ProtoVersion{Major: 12},
+	)
+	machine := NewMachine[syn.DeBruijn](lang.LanguageVersionV3, 1, evalCtx)
+	machine.ExBudget = ExBudget{Mem: 1 << 60, Cpu: 1 << 60}
+
+	old := rtdebug.SetGCPercent(5)
+	t.Cleanup(func() { rtdebug.SetGCPercent(old) })
+	runtime.GC()
+	var base runtime.MemStats
+	runtime.ReadMemStats(&base)
+
+	sampler := &heapSamplingContext{done: make(chan struct{})}
+	if _, err := machine.RunContext(sampler, deBruijn.Term); err != nil {
+		t.Fatalf("RunContext: %v", err)
+	}
+
+	const resultBytes = 103872 // 3^(2^19) is 830976 bits
+	cumulative := uint64(resultBytes) * steps
+	var grown uint64
+	if sampler.peak > base.HeapAlloc {
+		grown = sampler.peak - base.HeapAlloc
+	}
+	if limit := cumulative / 4; grown > limit {
+		t.Fatalf(
+			"peak live heap grew by %d bytes, want at most %d "+
+				"(results allocated over the run: %d)",
+			grown, limit, cumulative,
+		)
+	}
+}
+
+var _ context.Context = (*heapSamplingContext)(nil)
