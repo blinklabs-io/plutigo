@@ -235,6 +235,10 @@ const (
 	// The cap covers retained value payloads and their chunk-list backing.
 	valueArenaRetainBytes = 32 << 20
 	int64ConstantCacheCap = 4096
+	// Integers whose digit storage has at least this many words are allocated on the heap
+	// instead of in a per-run arena, so the garbage collector can reclaim
+	// them while the run continues.
+	largeIntegerWords = 128
 )
 
 const (
@@ -674,6 +678,11 @@ func (m *Machine[T]) allocLambda(term *syn.Lambda[T], env *Env[T]) *Lambda[T] {
 }
 
 func (m *Machine[T]) allocConstant(con syn.IConstant) *Constant {
+	// An arena slot stays reachable until the run ends, so a large integer
+	// must not be referenced from one.
+	if i, ok := con.(*syn.Integer); ok && isLargeInteger(i.Inner) {
+		return &Constant{Constant: con}
+	}
 	constant := allocArenaSlot(
 		&m.constantChunks,
 		&m.constantChunkPos,
@@ -693,7 +702,41 @@ func (m *Machine[T]) allocDataConstant(inner data.PlutusData) *syn.Data {
 	return dataConstant
 }
 
+// isLargeInteger reports whether the integer's digit storage is large. It
+// measures capacity rather than length because an arithmetic result can be
+// short while still owning the storage of its operands.
+func isLargeInteger(inner *big.Int) bool {
+	return inner != nil && cap(inner.Bits()) >= largeIntegerWords
+}
+
+func isLargeIntegerValue[T syn.Eval](v Value[T]) bool {
+	c, ok := v.(*Constant)
+	if !ok || c == nil {
+		return false
+	}
+	i, ok := c.Constant.(*syn.Integer)
+	return ok && isLargeInteger(i.Inner)
+}
+
+// builtinArgsHoldLargeInteger reports whether a partial application holds a
+// large integer. Its nodes and the builtin value pointing at them are then
+// allocated outside the arenas, which would otherwise keep the integer
+// reachable until the run ends.
+func builtinArgsHoldLargeInteger[T syn.Eval](args *BuiltinArgs[T]) bool {
+	for ; args != nil; args = args.next {
+		if isLargeIntegerValue[T](args.data) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Machine[T]) allocIntegerConstant(inner *big.Int) *syn.Integer {
+	if isLargeInteger(inner) {
+		large := &syn.Integer{}
+		large.SetInner(inner)
+		return large
+	}
 	integerConstant := allocArenaSlot(
 		&m.integerChunks,
 		&m.integerChunkPos,
@@ -833,11 +876,16 @@ func (m *Machine[T]) extendBuiltinArgs(
 	next *BuiltinArgs[T],
 	data Value[T],
 ) *BuiltinArgs[T] {
-	args := allocArenaSlot(
-		&m.builtinArgChunks,
-		&m.builtinArgChunkPos,
-		valueColdChunkSize,
-	)
+	var args *BuiltinArgs[T]
+	if isLargeIntegerValue[T](data) || builtinArgsHoldLargeInteger(next) {
+		args = &BuiltinArgs[T]{}
+	} else {
+		args = allocArenaSlot(
+			&m.builtinArgChunks,
+			&m.builtinArgChunkPos,
+			valueColdChunkSize,
+		)
+	}
 	args.data = data
 	args.next = next
 	return args
@@ -852,11 +900,16 @@ func (m *Machine[T]) allocBuiltin(
 	if argCount == 0 && args == nil && forces < 3 {
 		return m.builtinNoArgValues[fn][forces]
 	}
-	builtinValue := allocArenaSlot(
-		&m.builtinChunks,
-		&m.builtinChunkPos,
-		valueColdChunkSize,
-	)
+	var builtinValue *Builtin[T]
+	if builtinArgsHoldLargeInteger(args) {
+		builtinValue = &Builtin[T]{}
+	} else {
+		builtinValue = allocArenaSlot(
+			&m.builtinChunks,
+			&m.builtinChunkPos,
+			valueColdChunkSize,
+		)
+	}
 	builtinValue.Func = fn
 	builtinValue.forceCount = uint8(fn.ForceCount())
 	builtinValue.Forces = forces
