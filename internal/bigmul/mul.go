@@ -40,7 +40,7 @@ import (
 // size of the smaller operand at which it pays.
 func useTransform(m, large int) bool {
 	switch {
-	case m >= 6144:
+	case m >= 4096:
 		return true
 	case m >= 1024:
 		return large >= 6*m
@@ -105,33 +105,71 @@ func digits(dst []uint64, w []big.Word, b, first, count int) {
 	}
 }
 
-// pack adds sum(c[i] << ((first+i)*b)) into res, which the caller sizes for
-// the final sum plus two guard words.
-func pack(res []uint64, c []uint64, b, first int) {
-	for i, v := range c {
-		v = canonical(v)
-		off := (first + i) * b
+// digitsParallel is digits spread over workers; every digit is independent.
+func digitsParallel(workers int, dst []uint64, w []big.Word, b, first, count int) {
+	if count < 1<<15 {
+		digits(dst, w, b, first, count)
+		return
+	}
+	parallelFor(workers, count, func(lo, hi int) {
+		digits(dst[lo:], w, b, first+lo, hi-lo)
+	})
+}
+
+// packRange adds sum(c[i] << ((first+i)*b)) for lo <= i < hi into dst, whose
+// first word is word dstWord of the full result; dst must reach two words past
+// the sum. The coefficients are the output of inverse: c[i] is at
+// a[(len(a)-i) mod len(a)].
+func packRange(dst []big.Word, dstWord int, a []uint64, lo, hi, b, first int) {
+	mask := len(a) - 1
+	for i := lo; i < hi; i++ {
+		v := canonical(a[(len(a)-i)&mask])
+		off := (first+i)*b - dstWord*64
 		idx, shift := off/64, uint(off%64)
-		lo := v << shift
-		hi := v >> (64 - shift)
+		low := v << shift
+		high := v >> (64 - shift)
 		if shift == 0 {
-			hi = 0
+			high = 0
 		}
-		var carry uint64
-		res[idx], carry = bits.Add64(res[idx], lo, 0)
-		res[idx+1], carry = bits.Add64(res[idx+1], hi, carry)
+		sum, carry := bits.Add64(uint64(dst[idx]), low, 0)
+		dst[idx] = big.Word(sum)
+		sum, carry = bits.Add64(uint64(dst[idx+1]), high, carry)
+		dst[idx+1] = big.Word(sum)
 		for k := idx + 2; carry != 0; k++ {
-			res[k], carry = bits.Add64(res[k], 0, carry)
+			sum, carry = bits.Add64(uint64(dst[k]), 0, carry)
+			dst[k] = big.Word(sum)
 		}
 	}
 }
 
-func words(res []uint64, n int) []big.Word {
-	out := make([]big.Word, n)
-	for i := range out {
-		out[i] = big.Word(res[i])
+// pack adds the first count coefficients in a into res, which the caller
+// sizes for the final sum plus two guard words. With several workers each
+// packs a range of coefficients into a buffer of its own, and the buffers are
+// then added at their offsets, so the sum is the same as a serial pack.
+func pack(res []big.Word, a []uint64, count, b, first, workers int) {
+	if workers <= 1 || count < 1<<15 {
+		packRange(res, 0, a, 0, count, b, first)
+		return
 	}
-	return out
+	parts := make([][]big.Word, workers)
+	starts := make([]int, workers)
+	parallelFor(workers, workers, func(lo, hi int) {
+		for w := lo; w < hi; w++ {
+			from, to := w*count/workers, (w+1)*count/workers
+			startWord := (first + from) * b / 64
+			endWord := (first+to)*b/64 + 3
+			part := make([]big.Word, endWord-startWord)
+			packRange(part, startWord, a, from, to, b, first)
+			parts[w], starts[w] = part, startWord
+		}
+	})
+	for w, part := range parts {
+		n := len(part)
+		for n > 0 && part[n-1] == 0 {
+			n--
+		}
+		addAt(res, part[:n], starts[w])
+	}
 }
 
 func transformLog(count int) int {
@@ -145,17 +183,27 @@ func transformLog(count int) int {
 // plan picks the transform size for multiplying nx digits by ny <= nx
 // digits. The larger operand is cut into chunks of N-ny+1 digits, each
 // multiplied with the whole smaller operand in a transform of size N, whose
-// forward transform is shared. Cost is counted in elements times stages: one
-// forward transform of the small operand, and a forward and an inverse
-// transform per chunk (a single chunk also transforms the large operand once).
-func plan(nx, ny int) (logN, chunk int) {
+// forward transform is shared. Cost is the elapsed work for the given number
+// of workers, in elements times stages: a single chunk spreads its three
+// transforms over the workers, several chunks run in rounds of one chunk per
+// worker. It only chooses among exact methods, so the result of a product
+// does not depend on it.
+func plan(nx, ny, workers int) (logN, chunk int) {
 	best := -1
 	first := transformLog(ny + 1)
 	for l := first; l <= max(first, transformLog(nx+ny-1)); l++ {
 		n := 1 << l
 		c := n - ny + 1
 		chunks := (nx + c - 1) / c
-		cost := (2*chunks + 1) * n * l
+		unit := n * l
+		var cost int
+		if chunks == 1 {
+			cost = 3 * unit / min(workers, 2)
+		} else {
+			rounds := (chunks + workers - 1) / workers
+			cost = unit/min(workers, 2) + 2*rounds*unit
+		}
+		cost += n
 		if best < 0 || cost < best {
 			best, logN, chunk = cost, l, c
 		}
@@ -170,35 +218,37 @@ func product(xw, yw []big.Word) []big.Word {
 	bitsX, bitsY := bitLen(xw), bitLen(yw)
 	b := digitBits(bitsX, bitsY)
 	nx, ny := (bitsX+b-1)/b, (bitsY+b-1)/b
-	logN, chunk := plan(nx, ny)
+	parallelism := min(maxParallelism(), maxWorkers)
+	logN, chunk := plan(nx, ny, parallelism)
 	n := 1 << logN
-	tw := twiddlesFor(logN)
+	tw := newTwiddles(logN)
 	scale := powMod(uint64(n), modulus-2)
-	res := make([]uint64, len(xw)+len(yw)+2)
+	res := make([]big.Word, len(xw)+len(yw)+2)
 
 	fy := make([]uint64, n)
-	digits(fy, yw, b, 0, ny)
+	digitsParallel(parallelism, fy, yw, b, 0, ny)
 	chunks := (nx + chunk - 1) / chunk
-	parallelism := maxParallelism()
 	if chunks == 1 {
 		fx := make([]uint64, n)
 		done := make(chan struct{})
 		go func() {
-			forward(fy, logN, parallelism/2, tw.forward)
+			forward(fy, logN, parallelism/2, tw)
 			close(done)
 		}()
-		digits(fx, xw, b, 0, nx)
-		forward(fx, logN, (parallelism+1)/2, tw.forward)
+		digitsParallel(parallelism, fx, xw, b, 0, nx)
+		forward(fx, logN, (parallelism+1)/2, tw)
 		<-done
-		for i := range fx {
-			fx[i] = mulMod(mulMod(fx[i], fy[i]), scale)
-		}
-		inverse(fx, logN, parallelism, tw.inverse)
-		pack(res, fx[:nx+ny-1], b, 0)
-		return words(res, len(xw)+len(yw))
+		parallelFor(parallelism, n, func(lo, hi int) {
+			for i := lo; i < hi; i++ {
+				fx[i] = mulMod(mulMod(fx[i], fy[i]), scale)
+			}
+		})
+		inverse(fx, logN, parallelism, tw)
+		pack(res, fx, nx+ny-1, b, 0, parallelism)
+		return res[:len(xw)+len(yw)]
 	}
 
-	forward(fy, logN, parallelism, tw.forward)
+	forward(fy, logN, parallelism, tw)
 	var mu sync.Mutex
 	var next atomic.Int64
 	work := func() {
@@ -211,13 +261,13 @@ func product(xw, yw []big.Word) []big.Word {
 			clear(buf)
 			count := min(chunk, nx-i*chunk)
 			digits(buf, xw, b, i*chunk, count)
-			forward(buf, logN, 1, tw.forward)
+			forward(buf, logN, 1, tw)
 			for j := range buf {
 				buf[j] = mulMod(mulMod(buf[j], fy[j]), scale)
 			}
-			inverse(buf, logN, 1, tw.inverse)
+			inverse(buf, logN, 1, tw)
 			mu.Lock()
-			pack(res, buf[:count+ny-1], b, i*chunk)
+			pack(res, buf, count+ny-1, b, i*chunk, 1)
 			mu.Unlock()
 		}
 	}
@@ -227,7 +277,7 @@ func product(xw, yw []big.Word) []big.Word {
 	}
 	work()
 	wg.Wait()
-	return words(res, len(xw)+len(yw))
+	return res[:len(xw)+len(yw)]
 }
 
 func square(xw []big.Word) []big.Word {
@@ -236,19 +286,21 @@ func square(xw []big.Word) []big.Word {
 	nx := (bitsX + b - 1) / b
 	logN := transformLog(2*nx - 1)
 	n := 1 << logN
-	tw := twiddlesFor(logN)
+	tw := newTwiddles(logN)
 	fx := make([]uint64, n)
-	digits(fx, xw, b, 0, nx)
-	parallelism := maxParallelism()
-	forward(fx, logN, parallelism, tw.forward)
+	parallelism := min(maxParallelism(), maxWorkers)
+	digitsParallel(parallelism, fx, xw, b, 0, nx)
+	forward(fx, logN, parallelism, tw)
 	scale := powMod(uint64(n), modulus-2)
-	for i := range fx {
-		fx[i] = mulMod(mulMod(fx[i], fx[i]), scale)
-	}
-	inverse(fx, logN, parallelism, tw.inverse)
-	res := make([]uint64, 2*len(xw)+2)
-	pack(res, fx[:2*nx-1], b, 0)
-	return words(res, 2*len(xw))
+	parallelFor(parallelism, n, func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			fx[i] = mulMod(mulMod(fx[i], fx[i]), scale)
+		}
+	})
+	inverse(fx, logN, parallelism, tw)
+	res := make([]big.Word, 2*len(xw)+2)
+	pack(res, fx, 2*nx-1, b, 0, parallelism)
+	return res[:2*len(xw)]
 }
 
 // minChunkedWork is the product of word counts from which math/big's

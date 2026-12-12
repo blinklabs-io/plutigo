@@ -72,9 +72,9 @@ func TestMulMatchesBigInt(t *testing.T) {
 		{1023 * w, 6*1023*w + 5}, {1024 * w, 6*1024*w - 1},
 		{1024 * w, 6 * 1024 * w}, {1024 * w, 6*1024*w + 70},
 		{1500 * w, 9000 * w}, {2000 * w, 2000 * w},
-		{6143 * w, 6143 * w}, {6144 * w, 6144 * w},
-		{6144 * w, 6144*w + 1}, {6145 * w, 9000 * w},
-		{6144 * w, 40000 * w}, {20000 * w, 20000 * w},
+		{4095 * w, 4095 * w}, {4096 * w, 4096 * w},
+		{4096 * w, 4096*w + 1}, {6145 * w, 9000 * w},
+		{4096 * w, 40000 * w}, {20000 * w, 20000 * w},
 		{1100*w + 1, 6700*w - 1}, {23000, 3600000}, {367966, 2943725},
 	}
 	r := rand.New(rand.NewSource(1))
@@ -91,7 +91,7 @@ func TestMulMatchesBigInt(t *testing.T) {
 
 func TestMulEdgeOperands(t *testing.T) {
 	t.Parallel()
-	const bitCount = 6144*64 + 17
+	const bitCount = 4096*64 + 17
 	r := rand.New(rand.NewSource(2))
 	operands := map[string]*big.Int{
 		"zero":       new(big.Int),
@@ -118,7 +118,7 @@ func TestMulEdgeOperands(t *testing.T) {
 func TestMulAllOnesAtDigitWidthLimits(t *testing.T) {
 	t.Parallel()
 	for _, bitCount := range []int{
-		6144 * 64, 6144*64 + 1, 100000, 262144, 524288, 1<<20 + 1,
+		4096 * 64, 4096*64 + 1, 100000, 262144, 524288, 1<<20 + 1,
 	} {
 		x := allOnes(bitCount)
 		requireProduct(t, x, x)
@@ -129,7 +129,7 @@ func TestMulAllOnesAtDigitWidthLimits(t *testing.T) {
 func TestSquareOfEqualOperands(t *testing.T) {
 	t.Parallel()
 	r := rand.New(rand.NewSource(3))
-	x := randomBits(r, 6144*64+5)
+	x := randomBits(r, 4096*64+5)
 	same := new(big.Int).Set(x)
 	negated := new(big.Int).Neg(x)
 	requireProduct(t, x, x)
@@ -189,7 +189,7 @@ func TestDigitBitsIsWidestSafe(t *testing.T) {
 		return coefficient.Cmp(new(big.Int).SetUint64(modulus)) < 0
 	}
 	for _, bitCount := range []int{
-		1, 64, 1000, 1 << 17, 6144 * 64, 1<<22 + 3, 1 << 26, 1<<30 + 1,
+		1, 64, 1000, 1 << 17, 4096 * 64, 1<<22 + 3, 1 << 26, 1<<30 + 1,
 	} {
 		b := digitBits(bitCount, bitCount)
 		if !safe(b, bitCount, bitCount) {
@@ -207,8 +207,8 @@ func TestUseTransformLimits(t *testing.T) {
 		small, large int
 		want         bool
 	}{
-		{6143, 6143, false},
-		{6144, 6144, true},
+		{4095, 4095, false},
+		{4096, 4096, true},
 		{1023, 100000, false},
 		{1024, 6*1024 - 1, false},
 		{1024, 6 * 1024, true},
@@ -255,7 +255,7 @@ func BenchmarkMul(b *testing.B) {
 	r := rand.New(rand.NewSource(1))
 	shapes := [][2]int{
 		{2048 * 64, 2048 * 64},
-		{6144 * 64, 6144 * 64},
+		{4096 * 64, 4096 * 64},
 		{1 << 20, 1 << 20},
 		{367966, 2943725},
 		{91992, 3495674},

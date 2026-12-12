@@ -35,6 +35,8 @@ const (
 	// parallelLog is the smallest log2 transform size worth fanning out.
 	parallelLog = 15
 	maxWorkers  = 8
+	// fillBlock is how many twiddles one worker computes in sequence.
+	fillBlock = 1 << 13
 )
 
 // Field elements are any uint64 congruent to the value they represent: the
@@ -84,35 +86,15 @@ func powMod(base, exp uint64) uint64 {
 	return result
 }
 
-// twiddles holds, for each half-size h that is a power of two below the
-// transform size, the powers w_2h^j (j < h) of the primitive 2h-th root of
-// unity at index h+j. inverse holds the powers of the inverse roots.
-type twiddles struct {
-	forward []uint64
-	inverse []uint64
-}
-
-var (
-	twiddleMu    sync.Mutex
-	twiddleCache [maxLogN + 1]*twiddles
-)
-
-func twiddlesFor(logN int) *twiddles {
-	twiddleMu.Lock()
-	defer twiddleMu.Unlock()
-	if t := twiddleCache[logN]; t != nil {
-		return t
-	}
-	n := 1 << logN
-	root := powMod(generator, (modulus-1)>>uint(logN))
-	t := &twiddles{
-		forward: make([]uint64, n),
-		inverse: make([]uint64, n),
-	}
-	fillTwiddles(t.forward, root)
-	fillTwiddles(t.inverse, powMod(root, modulus-2))
-	twiddleCache[logN] = t
-	return t
+// newTwiddles returns, for a transform of size 1<<logN, the powers w_2h^j
+// (j < h) of the primitive 2h-th root of unity at index h+j for each
+// power-of-two half-size h below the transform size. They are rebuilt for
+// each product rather than cached: a table for the largest transforms is
+// megabytes, and a process-wide cache would keep it alive between scripts.
+func newTwiddles(logN int) []uint64 {
+	tw := make([]uint64, 1<<logN)
+	fillTwiddles(tw, powMod(generator, (modulus-1)>>uint(logN)))
+	return tw
 }
 
 // fillTwiddles fills tw, whose length is the transform size n, from the
@@ -123,11 +105,17 @@ func fillTwiddles(tw []uint64, root uint64) {
 		return
 	}
 	half := n / 2
-	w := uint64(1)
-	for j := range half {
-		tw[half+j] = w
-		w = mulMod(w, root)
-	}
+	parallelFor(workerCount(bits.Len(uint(n))-1, maxParallelism()), half/fillBlock+1, func(lo, hi int) {
+		for blk := lo; blk < hi; blk++ {
+			start := blk * fillBlock
+			end := min(start+fillBlock, half)
+			w := powMod(root, uint64(start))
+			for j := start; j < end; j++ {
+				tw[half+j] = w
+				w = mulMod(w, root)
+			}
+		}
+	})
 	for h := half / 2; h >= 1; h /= 2 {
 		for j := range h {
 			tw[h+j] = tw[2*h+2*j]
@@ -235,7 +223,10 @@ func forward(a []uint64, logN, budget int, tw []uint64) {
 	})
 }
 
-// inverse undoes forward without the 1/n scaling.
+// inverse undoes forward without the 1/n scaling, using the forward
+// twiddles: it computes the transform with the root of unity instead of its
+// inverse, which returns the coefficients in reversed index order (element i
+// at index (n-i) mod n, see pack).
 func inverse(a []uint64, logN, budget int, tw []uint64) {
 	n := 1 << logN
 	workers := workerCount(logN, budget)
