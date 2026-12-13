@@ -76,6 +76,7 @@ func ringOperands(r *rand.Rand, nw int) [][]uint64 {
 
 func TestRingElementOperations(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(7))
 	for _, nw := range []int{1, 2, 3, 5, 16} {
 		m := ringModulus(nw)
@@ -136,6 +137,7 @@ func TestRingElementOperations(t *testing.T) {
 // take its slow path.
 func TestPointwiseProductDividesByTransformSize(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(19))
 	for _, nw := range []int{1, 2, 5, 12} {
 		m := ringModulus(nw)
@@ -226,6 +228,7 @@ func TestSSAPlansAreValid(t *testing.T) {
 
 func TestSSAProductMatchesBigInt(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(11))
 	shapes := [][2]int{
 		{3, 3},
@@ -270,6 +273,7 @@ func TestSSAProductMatchesBigInt(t *testing.T) {
 // separate goroutines.
 func TestSSAGroupedAndChunkedPlans(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(13))
 	for _, c := range []struct{ k, nw, wx, wy int }{
 		{9, 96, 9000, 8000},
@@ -303,6 +307,7 @@ func TestSSAGroupedAndChunkedPlans(t *testing.T) {
 // ring elements land on 2^M, the one value with an overflow word.
 func TestSSAProductSparseOperands(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(17))
 	sparse := func(bitCount, ones int) *big.Int {
 		x := new(big.Int)
@@ -330,6 +335,7 @@ func TestSSAProductSparseOperands(t *testing.T) {
 // its maximum, which an operand of all one bits is.
 func TestSSAProductAllOnes(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	for _, shape := range [][2]int{{500, 500}, {3000, 700}, {12000, 12000}} {
 		x, y := allOnes(shape[0]*64), allOnes(shape[1]*64)
 		want := new(big.Int).Mul(x, y)

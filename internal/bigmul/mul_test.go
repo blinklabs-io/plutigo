@@ -16,6 +16,7 @@ package bigmul
 import (
 	"fmt"
 	"math/big"
+	"math/bits"
 	"math/rand"
 	"runtime"
 	"testing"
@@ -36,6 +37,16 @@ func allOnes(bitCount int) *big.Int {
 
 func powerOfTwo(bitCount int) *big.Int {
 	return new(big.Int).Lsh(big.NewInt(1), uint(bitCount))
+}
+
+// skipUnlessWords64 skips a test that calls the transform or the chunked
+// product directly. Both assume 64-bit words, and Mul reaches neither on
+// other targets.
+func skipUnlessWords64(t *testing.T) {
+	t.Helper()
+	if bits.UintSize != 64 {
+		t.Skip("the transform needs 64-bit words")
+	}
 }
 
 func requireProduct(t *testing.T, x, y *big.Int) {
@@ -153,6 +164,7 @@ func TestSquareOfEqualOperands(t *testing.T) {
 // through the size limits.
 func TestTransformAndChunkedSmallShapes(t *testing.T) {
 	t.Parallel()
+	skipUnlessWords64(t)
 	r := rand.New(rand.NewSource(4))
 	for xBits := 1; xBits <= 700; xBits += 37 {
 		for yBits := 1; yBits <= 700; yBits += 53 {
