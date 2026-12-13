@@ -1,0 +1,120 @@
+// Copyright 2026 Blink Labs Software
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package bigmul
+
+import (
+	"runtime"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func requireCovered(t *testing.T, name string, n int, run func(fn func(lo, hi int))) {
+	t.Helper()
+	counts := make([]atomic.Int32, n)
+	run(func(lo, hi int) {
+		for i := lo; i < hi; i++ {
+			counts[i].Add(1)
+		}
+	})
+	for i := range counts {
+		if counts[i].Load() != 1 {
+			t.Fatalf("%s n=%d: index %d ran %d times", name, n, i, counts[i].Load())
+		}
+	}
+}
+
+func TestParallelForCoversEveryIndexOnce(t *testing.T) {
+	t.Parallel()
+	for _, workers := range []int{1, 2, 3, 8} {
+		for _, n := range []int{0, 1, 2, 7, 64, 1000} {
+			requireCovered(t, "parallelFor", n, func(fn func(lo, hi int)) {
+				parallelFor(workers, n, fn)
+			})
+		}
+	}
+}
+
+func TestTeamRunCoversEveryIndexOnce(t *testing.T) {
+	t.Parallel()
+	for _, workers := range []int{1, 2, 3, 8} {
+		tm := startTeam(workers)
+		for round := range 50 {
+			for _, n := range []int{0, 1, 2, 7, 64, 1000} {
+				requireCovered(t, "team", n+round%3, func(fn func(lo, hi int)) {
+					tm.run(n+round%3, fn)
+				})
+			}
+		}
+		tm.stop()
+	}
+}
+
+// waitParked waits until every helper of the team has parked.
+func waitParked(t *testing.T, tm *team) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for tm.parked.Load() != int32(tm.helpers) {
+		if time.Now().After(deadline) {
+			t.Fatalf("helpers did not park: %d of %d", tm.parked.Load(), tm.helpers)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// A phase run while the helpers are parked must wake them. The first range
+// holds the caller until another goroutine has claimed a range, so a phase
+// that never woke a helper would not finish.
+func TestTeamRunWakesParkedHelpers(t *testing.T) {
+	t.Parallel()
+	tm := startTeam(3)
+	defer tm.stop()
+	for round := range 3 {
+		waitParked(t, tm)
+		var arrived atomic.Int32
+		var stuck atomic.Bool
+		tm.run(8, func(lo, hi int) {
+			arrived.Add(1)
+			deadline := time.Now().Add(10 * time.Second)
+			for arrived.Load() < 2 {
+				if time.Now().After(deadline) {
+					stuck.Store(true)
+					return
+				}
+				runtime.Gosched()
+			}
+		})
+		if stuck.Load() {
+			t.Fatalf("round %d: no helper took a range of the phase", round)
+		}
+	}
+}
+
+// Not t.Parallel: it counts the goroutines of the whole process.
+func TestTeamStopEndsHelpers(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for range 20 {
+		tm := startTeam(4)
+		tm.run(16, func(lo, hi int) {})
+		tm.stop()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for runtime.NumGoroutine() > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines remain after stop, started with %d", runtime.NumGoroutine(), before)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

@@ -32,6 +32,7 @@ import (
 	"math/big"
 	"math/bits"
 	"runtime"
+	"sync"
 	"sync/atomic"
 )
 
@@ -71,6 +72,124 @@ func parallelFor(workers, n int, fn func(lo, hi int)) {
 	claim()
 	for done.Load() < int64(ranges) {
 		runtime.Gosched()
+	}
+}
+
+// team is a set of helper goroutines that one product keeps for all of its
+// parallel phases. Starting a goroutine for every phase costs about a
+// hundred microseconds before the scheduler has it running on another core,
+// which is a large share of a phase of a few hundred; helpers that spin
+// between phases take up the next one within microseconds. They park after
+// spinning for a while, so an idle product holds no CPU.
+type team struct {
+	helpers int
+	job     atomic.Pointer[teamJob]
+	stopped atomic.Bool
+	parked  atomic.Int32
+	wake    chan struct{}
+}
+
+// teamJob is one phase: ranges of [0, n) that goroutines claim until none is
+// left.
+type teamJob struct {
+	ranges, n  int
+	fn         func(lo, hi int)
+	next, done atomic.Int64
+}
+
+// teamSpins is how many scheduler yields an idle helper makes before it parks.
+const teamSpins = 4000
+
+// startTeam starts workers-1 helpers; it returns nil for one worker, and a nil
+// team runs everything on the calling goroutine.
+func startTeam(workers int) *team {
+	if workers <= 1 {
+		return nil
+	}
+	t := &team{helpers: workers - 1, wake: make(chan struct{}, workers)}
+	for range t.helpers {
+		go t.help()
+	}
+	return t
+}
+
+func (j *teamJob) claim() {
+	for {
+		r := int(j.next.Add(1)) - 1
+		if r >= j.ranges {
+			return
+		}
+		j.fn(r*j.n/j.ranges, (r+1)*j.n/j.ranges)
+		j.done.Add(1)
+	}
+}
+
+func (t *team) help() {
+	var last *teamJob
+	for {
+		if j := t.job.Load(); j != nil && j != last {
+			last = j
+			j.claim()
+			continue
+		}
+		if t.stopped.Load() {
+			return
+		}
+		for range teamSpins {
+			runtime.Gosched()
+			if t.job.Load() != last || t.stopped.Load() {
+				break
+			}
+		}
+		if t.job.Load() != last || t.stopped.Load() {
+			continue
+		}
+		t.parked.Add(1)
+		// Either this load sees the job a concurrent run stores, or that
+		// run sees the helper parked and wakes it.
+		if t.job.Load() == last && !t.stopped.Load() {
+			<-t.wake
+		}
+		t.parked.Add(-1)
+	}
+}
+
+func (t *team) wakeParked() {
+	for range t.parked.Load() {
+		select {
+		case t.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// run calls fn on ranges that cover [0, n) and returns when all have run. The
+// ranges are disjoint, so fn may write what it owns.
+func (t *team) run(n int, fn func(lo, hi int)) {
+	if t == nil || n <= 1 {
+		fn(0, n)
+		return
+	}
+	j := &teamJob{ranges: min(n, 4*(t.helpers+1)), n: n, fn: fn}
+	t.job.Store(j)
+	t.wakeParked()
+	j.claim()
+	for j.done.Load() < int64(j.ranges) {
+		runtime.Gosched()
+	}
+}
+
+// stop ends the helpers.
+func (t *team) stop() {
+	if t == nil {
+		return
+	}
+	t.stopped.Store(true)
+	for range t.helpers {
+		select {
+		case t.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -130,19 +249,22 @@ func mulChunked(z, x, y *big.Int, xw, yw []big.Word) *big.Int {
 	}
 	neg := x.Sign() != y.Sign()
 	size := (len(xw) + pieces - 1) / pieces
-	products := make([]big.Int, pieces)
+	res := make([]big.Word, len(xw)+len(yw)+1)
+	var mu sync.Mutex
 	parallelFor(workers, pieces, func(lo, hi int) {
+		buf := buffers.get(size + len(yw) + 1)
+		defer buffers.put(buf)
 		for i := lo; i < hi; i++ {
 			from, to := i*size, min((i+1)*size, len(xw))
-			var piece big.Int
+			var piece, product big.Int
 			piece.SetBits(xw[from:to:to])
-			products[i].Mul(&piece, y)
+			product.SetBits(bigWords(buf)[:0])
+			product.Mul(&piece, y)
+			mu.Lock()
+			addAt(res, product.Bits(), from)
+			mu.Unlock()
 		}
 	})
-	res := make([]big.Word, len(xw)+len(yw)+1)
-	for i := range products {
-		addAt(res, products[i].Bits(), i*size)
-	}
 	z.SetBits(res)
 	if neg {
 		z.Neg(z)

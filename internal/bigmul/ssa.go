@@ -441,13 +441,13 @@ const (
 // elements of a residue are final after the forward stages, so the pointwise
 // product and the first inverse stages run on them while they are still in
 // cache. That leaves three synchronization points in all.
-func ssaConvolve(a, fy []uint64, p ssaPlan, workers int, mode ssaMode, fill func(lo, hi int)) {
+func ssaConvolve(a, fy []uint64, p ssaPlan, tm *team, mode ssaMode, fill func(lo, hi int)) {
 	size := 1 << p.k
 	nw, stride := p.nw, p.stride()
 	bl := ssaBlockLog(p.k, stride)
 	block := 1 << bl
 	blocks := size / block
-	parallelFor(workers, blocks, func(lo, hi int) {
+	tm.run(blocks, func(lo, hi int) {
 		tmp := make([]uint64, stride)
 		for b := lo; b < hi; b++ {
 			fill(b*block, (b+1)*block)
@@ -459,7 +459,7 @@ func ssaConvolve(a, fy []uint64, p ssaPlan, workers int, mode ssaMode, fill func
 	if mode == ssaForwardOnly && blocks == 1 {
 		return
 	}
-	parallelFor(workers, block, func(lo, hi int) {
+	tm.run(block, func(lo, hi int) {
 		tmp := make([]uint64, stride)
 		var pw *pointwise
 		if mode != ssaForwardOnly {
@@ -488,7 +488,7 @@ func ssaConvolve(a, fy []uint64, p ssaPlan, workers int, mode ssaMode, fill func
 	if mode == ssaForwardOnly {
 		return
 	}
-	parallelFor(workers, blocks, func(lo, hi int) {
+	tm.run(blocks, func(lo, hi int) {
 		tmp := make([]uint64, stride)
 		for b := lo; b < hi; b++ {
 			for h := block / 2; h >= 1; h >>= 1 {
@@ -594,25 +594,6 @@ func ssaPlanFor(wx, wy int, square bool, workers int) (ssaPlan, float64) {
 	return best, bestTime
 }
 
-// transformBuffers holds the element arrays of finished products so that the
-// next one reuses them instead of allocating megabytes again. The runtime
-// empties a sync.Pool after two collections, so an idle process keeps nothing.
-var transformBuffers sync.Pool
-
-// getBuffer returns n words that may hold anything.
-func getBuffer(n int) []uint64 {
-	if v := transformBuffers.Get(); v != nil {
-		if b := v.(*[]uint64); cap(*b) >= n {
-			return (*b)[:n]
-		}
-	}
-	return make([]uint64, n)
-}
-
-func putBuffer(b []uint64) {
-	transformBuffers.Put(&b)
-}
-
 // ssaProduct multiplies xw by yw (wx >= wy) with the transform plan p. When
 // squared is set, yw is xw.
 func ssaProduct(xw, yw []big.Word, p ssaPlan, workers int, squared bool) []big.Word {
@@ -623,47 +604,51 @@ func ssaProduct(xw, yw []big.Word, p ssaPlan, workers int, squared bool) []big.W
 	res := make([]big.Word, wx+wy+3*p.lw+8)
 	var mu sync.Mutex
 
-	fy := getBuffer(size * stride)
-	defer putBuffer(fy)
+	fy := buffers.get(size * stride)
+	defer buffers.put(fy)
 	fillY := func(lo, hi int) { ssaFillSlots(fy, p, yw, 0, ny, lo, hi) }
+	tm := startTeam(workers)
+	defer tm.stop()
 	if squared {
-		ssaConvolve(fy, nil, p, workers, ssaSquare, fillY)
+		ssaConvolve(fy, nil, p, tm, ssaSquare, fillY)
 		ssaPack(res, fy, p, 0, ny+ny-1, &mu)
 		return res[:wx+wy]
 	}
-	ssaConvolve(fy, nil, p, workers, ssaForwardOnly, fillY)
+	ssaConvolve(fy, nil, p, tm, ssaForwardOnly, fillY)
 
 	chunkWords := p.cx * p.lw
 	chunks := (wx + chunkWords - 1) / chunkWords
-	run := func(buf []uint64, i, inner int) {
+	run := func(buf []uint64, i int, tm *team) {
 		first := i * p.cx
 		count := min(p.cx, (wx+p.lw-1)/p.lw-first)
-		ssaConvolve(buf, fy, p, inner, ssaMultiply, func(lo, hi int) {
+		ssaConvolve(buf, fy, p, tm, ssaMultiply, func(lo, hi int) {
 			ssaFillSlots(buf, p, xw, first, count, lo, hi)
 		})
 		ssaPack(res, buf, p, first, count+ny-1, &mu)
 	}
-	outer := min(workers, chunks)
-	if chunks < workers || outer <= 1 {
-		buf := getBuffer(size * stride)
-		defer putBuffer(buf)
+	if chunks < workers || workers <= 1 {
+		buf := buffers.get(size * stride)
+		defer buffers.put(buf)
 		for i := range chunks {
-			run(buf, i, workers)
+			run(buf, i, tm)
 		}
 		return res[:wx+wy]
 	}
+	// Enough chunks to keep every worker busy: each takes whole chunks, which
+	// scale better than the phases of one shared transform.
+	tm.stop()
 	var next atomic.Int64
 	var wg sync.WaitGroup
-	for range outer {
+	for range workers {
 		wg.Go(func() {
-			buf := getBuffer(size * stride)
-			defer putBuffer(buf)
+			buf := buffers.get(size * stride)
+			defer buffers.put(buf)
 			for {
 				i := int(next.Add(1)) - 1
 				if i >= chunks {
 					return
 				}
-				run(buf, i, 1)
+				run(buf, i, nil)
 			}
 		})
 	}
