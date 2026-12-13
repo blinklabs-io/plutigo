@@ -15,6 +15,7 @@
 package bigmul
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -57,10 +58,9 @@ func (c *bufferCache) get(n int) []uint64 {
 	}
 	if best >= 0 {
 		b := c.free[best]
-		last := len(c.free) - 1
-		c.free[best] = c.free[last]
-		c.free[last] = nil
-		c.free = c.free[:last]
+		// slices.Delete clears the vacated slot, so the cache keeps no
+		// reference to a buffer it has handed out.
+		c.free = slices.Delete(c.free, best, best+1)
 		c.held -= cap(b)
 		c.mu.Unlock()
 		return b[:n]
