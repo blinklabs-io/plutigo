@@ -692,7 +692,9 @@ type Builtin[T syn.Eval] struct {
 	Func       builtin.DefaultFunction
 	forceCount uint8
 	// holdsLarge records that Args holds a large integer, directly or inside
-	// a nested partial builtin. It is set wherever Args is set.
+	// a nested partial builtin. It is set on every Builtin that can be stored
+	// as a value; the scratch Builtin in evalBuiltinAppReady is never stored
+	// and is cleared after the call, so it leaves the flag false.
 	holdsLarge bool
 	Forces     uint
 	ArgCount   uint
