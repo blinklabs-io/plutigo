@@ -713,7 +713,7 @@ func isLargeInteger(inner *big.Int) bool {
 // partial builtin application holding one.
 func isLargeIntegerValue[T syn.Eval](v Value[T]) bool {
 	if b, ok := v.(*Builtin[T]); ok {
-		return b != nil && builtinArgsHoldLargeInteger(b.Args)
+		return b != nil && b.holdsLarge
 	}
 	c, ok := v.(*Constant)
 	if !ok || c == nil {
@@ -726,7 +726,9 @@ func isLargeIntegerValue[T syn.Eval](v Value[T]) bool {
 // builtinArgsHoldLargeInteger reports whether a partial application holds a
 // large integer. Its nodes and the builtin value pointing at them are then
 // allocated outside the arenas, which would otherwise keep the integer
-// reachable until the run ends.
+// reachable until the run ends. A nested partial builtin answers from its
+// holdsLarge flag, so the walk is bounded by the builtin's arity rather than
+// by the depth of nesting.
 func builtinArgsHoldLargeInteger[T syn.Eval](args *BuiltinArgs[T]) bool {
 	for ; args != nil; args = args.next {
 		if isLargeIntegerValue[T](args.data) {
@@ -906,7 +908,8 @@ func (m *Machine[T]) allocBuiltin(
 		return m.builtinNoArgValues[fn][forces]
 	}
 	var builtinValue *Builtin[T]
-	if builtinArgsHoldLargeInteger(args) {
+	holdsLarge := builtinArgsHoldLargeInteger(args)
+	if holdsLarge {
 		builtinValue = &Builtin[T]{}
 	} else {
 		builtinValue = allocArenaSlot(
@@ -920,6 +923,7 @@ func (m *Machine[T]) allocBuiltin(
 	builtinValue.Forces = forces
 	builtinValue.ArgCount = argCount
 	builtinValue.Args = args
+	builtinValue.holdsLarge = holdsLarge
 	builtinValue.arity = m.builtinArity(fn)
 	return builtinValue
 }
