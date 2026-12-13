@@ -54,25 +54,11 @@ func parallelFor(workers, n int, fn func(lo, hi int)) {
 		return
 	}
 	workers = min(workers, n)
-	ranges := min(n, 4*workers)
-	var next, done atomic.Int64
-	claim := func() {
-		for {
-			r := int(next.Add(1)) - 1
-			if r >= ranges {
-				return
-			}
-			fn(r*n/ranges, (r+1)*n/ranges)
-			done.Add(1)
-		}
-	}
+	j := &teamJob{ranges: min(n, 4*workers), n: n, fn: fn}
 	for w := 1; w < workers; w++ {
-		go claim()
+		go j.claim()
 	}
-	claim()
-	for done.Load() < int64(ranges) {
-		runtime.Gosched()
-	}
+	j.finish()
 }
 
 // team is a set of helper goroutines that one product keeps for all of its
@@ -91,11 +77,19 @@ type team struct {
 
 // teamJob is one phase: ranges of [0, n) that goroutines claim until none is
 // left.
+//
+// A panic in fn is caught where it happens and raised again by finish on the
+// goroutine that started the phase. Nothing recovers a panic on a helper
+// goroutine, so letting it unwind there would end the process, where the
+// evaluator turns a panic on its own goroutine into an error.
 type teamJob struct {
 	ranges, n  int
 	fn         func(lo, hi int)
 	next, done atomic.Int64
+	panicked   atomic.Pointer[jobPanic]
 }
+
+type jobPanic struct{ value any }
 
 // teamSpins is how many scheduler yields an idle helper makes before it parks.
 const teamSpins = 4000
@@ -119,8 +113,37 @@ func (j *teamJob) claim() {
 		if r >= j.ranges {
 			return
 		}
-		j.fn(r*j.n/j.ranges, (r+1)*j.n/j.ranges)
-		j.done.Add(1)
+		j.runRange(r)
+	}
+}
+
+// runRange runs range r unless an earlier range panicked. The range counts as
+// done only after a panic in it is recorded, so finish sees the record.
+func (j *teamJob) runRange(r int) {
+	defer j.done.Add(1)
+	defer j.recordPanic()
+	if j.panicked.Load() != nil {
+		return
+	}
+	j.fn(r*j.n/j.ranges, (r+1)*j.n/j.ranges)
+}
+
+func (j *teamJob) recordPanic() {
+	if v := recover(); v != nil {
+		j.panicked.CompareAndSwap(nil, &jobPanic{value: v})
+	}
+}
+
+// finish claims ranges on the calling goroutine, waits until every range has
+// run, and raises the first panic of any range. Waiting first means no
+// goroutine still writes to memory the caller's deferred cleanup releases.
+func (j *teamJob) finish() {
+	j.claim()
+	for j.done.Load() < int64(j.ranges) {
+		runtime.Gosched()
+	}
+	if p := j.panicked.Load(); p != nil {
+		panic(p.value)
 	}
 }
 
@@ -173,10 +196,7 @@ func (t *team) run(n int, fn func(lo, hi int)) {
 	j := &teamJob{ranges: min(n, 4*(t.helpers+1)), n: n, fn: fn}
 	t.job.Store(j)
 	t.wakeParked()
-	j.claim()
-	for j.done.Load() < int64(j.ranges) {
-		runtime.Gosched()
-	}
+	j.finish()
 }
 
 // stop ends the helpers.

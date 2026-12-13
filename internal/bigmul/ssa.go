@@ -638,21 +638,21 @@ func ssaProduct(xw, yw []big.Word, p ssaPlan, workers int, squared bool) []big.W
 	// scale better than the phases of one shared transform.
 	tm.stop()
 	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			buf := buffers.get(size * stride)
-			defer buffers.put(buf)
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= chunks {
-					return
-				}
-				run(buf, i, nil)
+	parallelFor(workers, workers, func(lo, hi int) {
+		// A goroutine that starts after the chunks are gone takes no buffer.
+		var buf []uint64
+		for {
+			i := int(next.Add(1)) - 1
+			if i >= chunks {
+				break
 			}
-		})
-	}
-	wg.Wait()
+			if buf == nil {
+				buf = buffers.get(size * stride)
+				defer buffers.put(buf)
+			}
+			run(buf, i, nil)
+		}
+	})
 	return res[:wx+wy]
 }
 

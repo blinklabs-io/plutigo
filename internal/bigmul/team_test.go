@@ -65,6 +65,9 @@ func TestTeamRunCoversEveryIndexOnce(t *testing.T) {
 // waitParked waits until every helper of the team has parked.
 func waitParked(t *testing.T, tm *team) {
 	t.Helper()
+	if tm == nil {
+		t.Fatal("a team of one worker has no helpers to park")
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for tm.parked.Load() != int32(tm.helpers) {
 		if time.Now().After(deadline) {
@@ -116,5 +119,73 @@ func TestTeamStopEndsHelpers(t *testing.T) {
 			t.Fatalf("%d goroutines remain after stop, started with %d", runtime.NumGoroutine(), before)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// Helpers parked between phases must end on stop too, not only helpers that
+// are still spinning when it is called.
+// Not t.Parallel: it counts the goroutines of the whole process.
+func TestTeamStopEndsParkedHelpers(t *testing.T) {
+	before := runtime.NumGoroutine()
+	for range 3 {
+		tm := startTeam(4)
+		tm.run(16, func(lo, hi int) {})
+		waitParked(t, tm)
+		tm.stop()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for runtime.NumGoroutine() > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d goroutines remain after stop, started with %d", runtime.NumGoroutine(), before)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// requirePanicReachesCaller runs a phase in which every range panics once a
+// second goroutine has entered one, so a helper always panics. The panic must
+// reach the caller, which the evaluator recovers from, rather than end the
+// process from a goroutine nothing recovers; and it must arrive only after
+// every range has left fn, so the caller's deferred cleanup cannot release
+// memory a helper is still writing.
+func requirePanicReachesCaller(t *testing.T, name string, run func(fn func(lo, hi int))) {
+	t.Helper()
+	var entered, left atomic.Int32
+	var got any
+	func() {
+		defer func() { got = recover() }()
+		run(func(lo, hi int) {
+			defer left.Add(1)
+			entered.Add(1)
+			deadline := time.Now().Add(10 * time.Second)
+			for entered.Load() < 2 && time.Now().Before(deadline) {
+				runtime.Gosched()
+			}
+			panic("range failed")
+		})
+	}()
+	if got != "range failed" {
+		t.Fatalf("%s: caller recovered %v, want the range's panic", name, got)
+	}
+	if entered.Load() != left.Load() {
+		t.Fatalf("%s: panic reached the caller with %d of %d ranges still running", name, entered.Load()-left.Load(), entered.Load())
+	}
+}
+
+func TestTeamRunRaisesPanicOnCaller(t *testing.T) {
+	t.Parallel()
+	tm := startTeam(4)
+	defer tm.stop()
+	for range 3 {
+		requirePanicReachesCaller(t, "team", func(fn func(lo, hi int)) { tm.run(16, fn) })
+	}
+	// The team must still run phases after one panicked.
+	requireCovered(t, "team after panic", 64, func(fn func(lo, hi int)) { tm.run(64, fn) })
+}
+
+func TestParallelForRaisesPanicOnCaller(t *testing.T) {
+	t.Parallel()
+	for range 3 {
+		requirePanicReachesCaller(t, "parallelFor", func(fn func(lo, hi int)) { parallelFor(4, 16, fn) })
 	}
 }
