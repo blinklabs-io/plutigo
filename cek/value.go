@@ -691,6 +691,11 @@ func (Lambda[T]) toExMem() ExMem {
 type Builtin[T syn.Eval] struct {
 	Func       builtin.DefaultFunction
 	forceCount uint8
+	// holdsLarge records that Args holds a large integer, directly or inside
+	// a nested partial builtin. It is set on every Builtin that can be stored
+	// as a value; the scratch Builtin in evalBuiltinAppReady is never stored
+	// and is cleared after the call, so it leaves the flag false.
+	holdsLarge bool
 	Forces     uint
 	ArgCount   uint
 	Args       *BuiltinArgs[T]
@@ -719,6 +724,7 @@ func (b *Builtin[T]) ConsumeForce() *Builtin[T] {
 		Args:       b.Args,
 		arity:      b.arity,
 		forceCount: b.forceCount,
+		holdsLarge: b.holdsLarge,
 	}
 }
 
@@ -730,6 +736,7 @@ func (b *Builtin[T]) ApplyArg(arg Value[T]) *Builtin[T] {
 		Args:       b.Args.Extend(arg),
 		arity:      b.arity,
 		forceCount: b.forceCount,
+		holdsLarge: b.holdsLarge || isLargeIntegerValue[T](arg),
 	}
 }
 
