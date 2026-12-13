@@ -16,6 +16,7 @@ package bigmul
 
 import (
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -146,25 +147,46 @@ func TestTeamStopEndsParkedHelpers(t *testing.T) {
 	}
 }
 
-// requirePanicReachesCaller runs a phase in which every range panics once a
-// second goroutine has entered one, so a helper always panics. The panic must
-// reach the caller, which the evaluator recovers from, rather than end the
-// process from a goroutine nothing recovers; and it must arrive only after
-// every range has left fn, so the caller's deferred cleanup cannot release
+// goroutineID returns the number the runtime prints for the calling goroutine.
+func goroutineID() string {
+	b := make([]byte, 64)
+	return strings.Fields(string(b[:runtime.Stack(b, false)]))[1]
+}
+
+// waitFor yields until cond holds, giving up after ten seconds.
+func waitFor(cond func() bool) {
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+}
+
+// requirePanicReachesCaller runs a phase in which the caller's range panics
+// while a helper is still inside its own range, which panics later. Both
+// panics must reach the caller, which the evaluator recovers from, rather than
+// end the process from a goroutine nothing recovers; and the caller must raise
+// only after every range has left fn, so its deferred cleanup cannot release
 // memory a helper is still writing.
 func requirePanicReachesCaller(t *testing.T, name string, run func(fn func(lo, hi int))) {
 	t.Helper()
+	caller := goroutineID()
 	var entered, left atomic.Int32
+	var callerEntered, callerPanicked atomic.Bool
 	var got any
 	func() {
 		defer func() { got = recover() }()
 		run(func(lo, hi int) {
 			defer left.Add(1)
 			entered.Add(1)
-			deadline := time.Now().Add(10 * time.Second)
-			for entered.Load() < 2 && time.Now().Before(deadline) {
-				runtime.Gosched()
+			if goroutineID() == caller {
+				callerEntered.Store(true)
+				waitFor(func() bool { return entered.Load() >= 2 })
+				callerPanicked.Store(true)
+				panic("range failed")
 			}
+			waitFor(callerEntered.Load)
+			waitFor(callerPanicked.Load)
+			time.Sleep(20 * time.Millisecond)
 			panic("range failed")
 		})
 	}()
