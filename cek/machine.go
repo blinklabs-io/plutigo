@@ -709,7 +709,12 @@ func isLargeInteger(inner *big.Int) bool {
 	return inner != nil && cap(inner.Bits()) >= largeIntegerWords
 }
 
+// isLargeIntegerValue reports whether the value is a large integer or a
+// partial builtin application holding one.
 func isLargeIntegerValue[T syn.Eval](v Value[T]) bool {
+	if b, ok := v.(*Builtin[T]); ok {
+		return b != nil && builtinArgsHoldLargeInteger(b.Args)
+	}
 	c, ok := v.(*Constant)
 	if !ok || c == nil {
 		return false

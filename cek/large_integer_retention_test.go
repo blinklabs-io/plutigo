@@ -16,12 +16,14 @@ package cek
 
 import (
 	"context"
+	"math/big"
 	"runtime"
 	rtdebug "runtime/debug"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/blinklabs-io/plutigo/builtin"
 	"github.com/blinklabs-io/plutigo/lang"
 	"github.com/blinklabs-io/plutigo/syn"
 )
@@ -128,3 +130,68 @@ func TestLargeIntegerIntermediatesAreCollectableDuringRun(t *testing.T) {
 }
 
 var _ context.Context = (*heapSamplingContext)(nil)
+
+// A partial application that is held as another builtin's argument keeps its
+// own integers reachable, so the outer nodes must stay off the arenas exactly
+// when the inner builtin holds a large integer.
+func TestNestedPartialBuiltinHoldingLargeIntegerStaysOffArena(t *testing.T) {
+	t.Parallel()
+
+	newMachine := func() *Machine[syn.DeBruijn] {
+		evalCtx := NewDefaultEvalContext(
+			lang.LanguageVersionV3,
+			ProtoVersion{Major: 12},
+		)
+		return NewMachine[syn.DeBruijn](lang.LanguageVersionV3, 1, evalCtx)
+	}
+	partialAdd := func(
+		m *Machine[syn.DeBruijn],
+		n *big.Int,
+	) *Builtin[syn.DeBruijn] {
+		arg := m.allocConstant(m.allocIntegerConstant(n))
+		return m.allocBuiltin(
+			builtin.AddInteger, 0, 1,
+			m.extendBuiltinArgs(nil, arg),
+		)
+	}
+
+	large := new(big.Int).Lsh(big.NewInt(1), largeIntegerWords*64+1)
+	small := big.NewInt(1)
+
+	cases := []struct {
+		name      string
+		n         *big.Int
+		wantArena bool
+	}{
+		{"large", large, false},
+		{"small", small, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine()
+			inner := partialAdd(m, tc.n)
+
+			argPos, builtinPos := m.builtinArgChunkPos, m.builtinChunkPos
+			outerArgs := m.extendBuiltinArgs(nil, inner)
+			outer := m.allocBuiltin(builtin.ChooseList, 2, 1, outerArgs)
+			if outer == nil {
+				t.Fatal("allocBuiltin returned nil")
+			}
+			argArena := m.builtinArgChunkPos != argPos
+			builtinArena := m.builtinChunkPos != builtinPos
+			if argArena != tc.wantArena {
+				t.Errorf(
+					"outer argument node in arena = %v, want %v",
+					argArena, tc.wantArena,
+				)
+			}
+			if builtinArena != tc.wantArena {
+				t.Errorf(
+					"outer builtin in arena = %v, want %v",
+					builtinArena, tc.wantArena,
+				)
+			}
+		})
+	}
+}
