@@ -196,66 +196,39 @@ func TestNestedPartialBuiltinHoldingLargeIntegerStaysOffArena(t *testing.T) {
 	}
 }
 
-// Partial builtins nested n deep must cost O(1) each to build: the
-// large-integer check on a new argument may not walk the arguments of the
-// partial applications nested inside it, since the cost model charges nothing
-// for that walk. Quadratic building takes about 16x as long for 4x the depth,
-// linear about 4x.
-//
-// Not t.Parallel: the assertion compares wall-clock times, and sibling
-// parallel tests would add contention to one sample and not the other.
-func TestNestedPartialBuiltinsBuildInLinearTime(t *testing.T) {
-	if testing.Short() || raceEnabled {
-		t.Skip("measures wall-clock time")
-	}
-	// ifThenElse True <previous partial> is a partial application with two
-	// of its three arguments, holding the previous one as an argument.
-	nested := func(n int) syn.Term[syn.DeBruijn] {
-		var term syn.Term[syn.DeBruijn] = &syn.Constant{Con: &syn.Unit{}}
-		for range n {
-			term = &syn.Apply[syn.DeBruijn]{
-				Function: &syn.Apply[syn.DeBruijn]{
-					Function: &syn.Force[syn.DeBruijn]{
-						Term: &syn.Builtin{
-							DefaultFunction: builtin.IfThenElse,
-						},
-					},
-					Argument: &syn.Constant{Con: &syn.Bool{Inner: true}},
-				},
-				Argument: term,
-			}
+// A nested partial builtin must answer the large-integer check from its
+// holdsLarge flag, never by walking its own arguments: the cost model charges
+// nothing for such a walk, so it would make building n nested partials
+// quadratic. A nested builtin whose flag and arguments disagree shows which one
+// the check reads.
+func TestNestedPartialBuiltinLargeCheckReadsFlagNotArguments(t *testing.T) {
+	t.Parallel()
+
+	large := &Constant{Constant: &syn.Integer{
+		Inner: new(big.Int).Lsh(big.NewInt(1), largeIntegerWords*64+1),
+	}}
+	unit := &Constant{Constant: &syn.Unit{}}
+	partial := func(
+		flag bool,
+		arg Value[syn.DeBruijn],
+	) *Builtin[syn.DeBruijn] {
+		return &Builtin[syn.DeBruijn]{
+			Func:       builtin.IfThenElse,
+			ArgCount:   1,
+			Args:       &BuiltinArgs[syn.DeBruijn]{data: arg},
+			holdsLarge: flag,
 		}
-		return term
 	}
-	measure := func(n int) time.Duration {
-		term := nested(n)
-		best := time.Duration(1<<63 - 1)
-		for range 3 {
-			evalCtx := NewDefaultEvalContext(
-				lang.LanguageVersionV3,
-				ProtoVersion{Major: 12},
-			)
-			m := NewMachine[syn.DeBruijn](lang.LanguageVersionV3, 1, evalCtx)
-			start := time.Now()
-			if _, err := m.Run(term); err != nil {
-				t.Fatalf("run with %d nested partial builtins: %v", n, err)
-			}
-			best = min(best, time.Since(start))
-		}
-		return best
+	holds := func(inner *Builtin[syn.DeBruijn]) bool {
+		return builtinArgsHoldLargeInteger(
+			&BuiltinArgs[syn.DeBruijn]{data: inner},
+		)
 	}
 
-	const small, large = 4000, 16000
-	tSmall, tLarge := measure(small), measure(large)
-	if tSmall <= 0 {
-		t.Skipf("clock too coarse: %d nested took %v", small, tSmall)
+	if !holds(partial(true, unit)) {
+		t.Error("nested partial flagged holdsLarge was not reported as large")
 	}
-	ratio := float64(tLarge) / float64(tSmall)
-	t.Logf("%d nested: %v, %d nested: %v, ratio %.1f", small, tSmall, large, tLarge, ratio)
-	if ratio > 8 {
-		t.Errorf(
-			"%dx the nesting took %.1fx as long (%v vs %v), want linear growth",
-			large/small, ratio, tLarge, tSmall,
-		)
+	if holds(partial(false, large)) {
+		t.Error("nested partial not flagged holdsLarge had its arguments walked")
 	}
 }
