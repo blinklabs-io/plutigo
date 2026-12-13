@@ -201,6 +201,20 @@ func TestDigitBitsIsWidestSafe(t *testing.T) {
 	}
 }
 
+// Small products are almost every multiplication a script makes, so they
+// must cost no more than math/big: no allocation into a z with capacity.
+func TestMulSmallOperandsDoNotAllocate(t *testing.T) {
+	x := new(big.Int).Lsh(big.NewInt(3), 200)
+	y := big.NewInt(-987654321)
+	z := new(big.Int).Mul(x, y)
+	allocs := testing.AllocsPerRun(100, func() {
+		Mul(z, x, y)
+	})
+	if allocs != 0 {
+		t.Fatalf("Mul of small operands made %v allocations, want 0", allocs)
+	}
+}
+
 func TestUseTransformLimits(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -254,6 +268,7 @@ func TestMulFasterThanMathBigAtScale(t *testing.T) {
 func BenchmarkMul(b *testing.B) {
 	r := rand.New(rand.NewSource(1))
 	shapes := [][2]int{
+		{64, 64},
 		{2048 * 64, 2048 * 64},
 		{4096 * 64, 4096 * 64},
 		{1 << 20, 1 << 20},

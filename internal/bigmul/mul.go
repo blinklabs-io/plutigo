@@ -56,6 +56,12 @@ func Mul(z, x, y *big.Int) *big.Int {
 	}
 	xw, yw := x.Bits(), y.Bits()
 	small, large := min(len(xw), len(yw)), max(len(xw), len(yw))
+	// Nearly every multiplication a script makes returns here. Neither the
+	// transform nor a split pays below minChunkedWork, and reaching
+	// mulChunked costs a heap allocation for its goroutine closures.
+	if small*large < minChunkedWork {
+		return z.Mul(x, y)
+	}
 	if !useTransform(small, large) {
 		return mulChunked(z, x, y, xw, yw)
 	}
@@ -316,9 +322,13 @@ func mulChunked(z, x, y *big.Int, xw, yw []big.Word) *big.Int {
 	if len(xw) < len(yw) {
 		x, y, xw, yw = y, x, yw, xw
 	}
-	workers := min(maxParallelism(), maxWorkers)
-	pieces := min(workers, len(xw)/max(len(yw), 1))
-	if pieces < 2 || len(xw)*len(yw) < minChunkedWork {
+	// Test the sizes before maxParallelism: runtime.GOMAXPROCS takes a
+	// process-wide lock.
+	if len(xw) < 2*len(yw) || len(xw)*len(yw) < minChunkedWork {
+		return z.Mul(x, y)
+	}
+	pieces := min(maxParallelism(), maxWorkers, len(xw)/len(yw))
+	if pieces < 2 {
 		return z.Mul(x, y)
 	}
 	neg := x.Sign() != y.Sign()

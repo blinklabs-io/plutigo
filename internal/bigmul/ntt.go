@@ -26,7 +26,6 @@ import (
 const (
 	modulus    uint64 = 0xFFFFFFFF00000001
 	negModulus uint64 = 0xFFFFFFFF // 2^64 mod p
-	maxLogN           = 32
 	// generator is a primitive root of the multiplicative group modulo p.
 	generator uint64 = 7
 	// blockLog is the log2 size of the sub-transforms that fit in cache and
