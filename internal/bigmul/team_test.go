@@ -77,12 +77,16 @@ func waitParked(t *testing.T, tm *team) {
 	}
 }
 
+// Helpers that park after one yield: a helper spinning its full count can
+// take seconds to park while other tests hold the only processor.
+func startParkingTeam(workers int) *team { return startTeamSpinning(workers, 1) }
+
 // A phase run while the helpers are parked must wake them. The first range
 // holds the caller until another goroutine has claimed a range, so a phase
 // that never woke a helper would not finish.
 func TestTeamRunWakesParkedHelpers(t *testing.T) {
 	t.Parallel()
-	tm := startTeam(3)
+	tm := startParkingTeam(3)
 	defer tm.stop()
 	for round := range 3 {
 		waitParked(t, tm)
@@ -128,7 +132,7 @@ func TestTeamStopEndsHelpers(t *testing.T) {
 func TestTeamStopEndsParkedHelpers(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 3 {
-		tm := startTeam(4)
+		tm := startParkingTeam(4)
 		tm.run(16, func(lo, hi int) {})
 		waitParked(t, tm)
 		tm.stop()

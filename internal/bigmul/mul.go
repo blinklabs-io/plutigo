@@ -69,6 +69,7 @@ func parallelFor(workers, n int, fn func(lo, hi int)) {
 // spinning for a while, so an idle product holds no CPU.
 type team struct {
 	helpers int
+	spins   int
 	job     atomic.Pointer[teamJob]
 	stopped atomic.Bool
 	parked  atomic.Int32
@@ -97,10 +98,15 @@ const teamSpins = 4000
 // startTeam starts workers-1 helpers; it returns nil for one worker, and a nil
 // team runs everything on the calling goroutine.
 func startTeam(workers int) *team {
+	return startTeamSpinning(workers, teamSpins)
+}
+
+// startTeamSpinning is startTeam with helpers that park after spins yields.
+func startTeamSpinning(workers, spins int) *team {
 	if workers <= 1 {
 		return nil
 	}
-	t := &team{helpers: workers - 1, wake: make(chan struct{}, workers)}
+	t := &team{helpers: workers - 1, spins: spins, wake: make(chan struct{}, workers)}
 	for range t.helpers {
 		go t.help()
 	}
@@ -158,7 +164,7 @@ func (t *team) help() {
 		if t.stopped.Load() {
 			return
 		}
-		for range teamSpins {
+		for range t.spins {
 			runtime.Gosched()
 			if t.job.Load() != last || t.stopped.Load() {
 				break
