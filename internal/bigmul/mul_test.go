@@ -17,8 +17,8 @@ import (
 	"fmt"
 	"math/big"
 	"math/rand"
+	"runtime"
 	"testing"
-	"time"
 )
 
 func randomBits(r *rand.Rand, bitCount int) *big.Int {
@@ -63,19 +63,18 @@ func requireProduct(t *testing.T, x, y *big.Int) {
 	}
 }
 
-// Operand sizes in words around each limit of useTransform.
+// Operand sizes in words across the choices Mul makes between math/big, the
+// split of an unbalanced pair and the transform.
 func TestMulMatchesBigInt(t *testing.T) {
 	t.Parallel()
 	const w = 64
 	shapes := [][2]int{
 		{0, 0}, {1, 1}, {63, 64}, {1, 4000 * w},
-		{1023 * w, 6*1023*w + 5}, {1024 * w, 6*1024*w - 1},
-		{1024 * w, 6 * 1024 * w}, {1024 * w, 6*1024*w + 70},
-		{1500 * w, 9000 * w}, {2000 * w, 2000 * w},
-		{4095 * w, 4095 * w}, {4096 * w, 4096 * w},
-		{4096 * w, 4096*w + 1}, {6145 * w, 9000 * w},
-		{4096 * w, 40000 * w}, {20000 * w, 20000 * w},
-		{1100*w + 1, 6700*w - 1}, {23000, 3600000}, {367966, 2943725},
+		{511 * w, 512 * w}, {700 * w, 700 * w}, {1500 * w, 9000 * w},
+		{2000 * w, 2000 * w}, {2875 * w, 51746 * w}, {4097 * w, 4097 * w},
+		{4096 * w, 4096*w + 1}, {6145 * w, 9000 * w}, {20000 * w, 20000 * w},
+		{360 * w, 56058 * w}, {12 * w, 56597 * w}, {23000, 3600000},
+		{367966, 2943725},
 	}
 	r := rand.New(rand.NewSource(1))
 	for _, shape := range shapes {
@@ -148,13 +147,19 @@ func TestTransformAndChunkedSmallShapes(t *testing.T) {
 		for yBits := 1; yBits <= 700; yBits += 53 {
 			x, y := randomBits(r, xBits), randomBits(r, yBits)
 			want := new(big.Int).Mul(x, y)
-			got := new(big.Int).SetBits(product(x.Bits(), y.Bits()))
+			xw, yw := x.Bits(), y.Bits()
+			if len(xw) < len(yw) {
+				xw, yw = yw, xw
+			}
+			plan, _ := ssaPlanFor(len(xw), len(yw), false, 2)
+			got := new(big.Int).SetBits(ssaProduct(xw, yw, plan, 2, false))
 			if got.Cmp(want) != 0 {
 				t.Fatalf("product(%d bits, %d bits) differs", xBits, yBits)
 			}
 		}
 		x := randomBits(r, xBits)
-		got := new(big.Int).SetBits(square(x.Bits()))
+		plan, _ := ssaPlanFor(len(x.Bits()), len(x.Bits()), true, 2)
+		got := new(big.Int).SetBits(ssaProduct(x.Bits(), x.Bits(), plan, 2, true))
 		if got.Cmp(new(big.Int).Mul(x, x)) != 0 {
 			t.Fatalf("square(%d bits) differs", xBits)
 		}
@@ -175,28 +180,45 @@ func TestTransformAndChunkedSmallShapes(t *testing.T) {
 	}
 }
 
-// digitBits must return the widest digit that keeps every convolution
-// coefficient below the modulus: a wider one lets a coefficient wrap and
-// corrupts the product.
-func TestDigitBitsIsWidestSafe(t *testing.T) {
-	t.Parallel()
-	safe := func(b, bitsA, bitsB int) bool {
-		n := min((bitsA+b-1)/b, (bitsB+b-1)/b)
-		coefficient := new(big.Int).Lsh(big.NewInt(1), uint(b))
-		coefficient.Sub(coefficient, big.NewInt(1))
-		coefficient.Mul(coefficient, coefficient)
-		coefficient.Mul(coefficient, big.NewInt(int64(n)))
-		return coefficient.Cmp(new(big.Int).SetUint64(modulus)) < 0
+// Not t.Parallel: it sets GOMAXPROCS, which the products read.
+func TestMulDoesNotDependOnGOMAXPROCS(t *testing.T) {
+	r := rand.New(rand.NewSource(6))
+	big1, big2 := randomBits(r, 9000*64), randomBits(r, 1400*64)
+	tall := randomBits(r, 60000*64)
+	want := []*big.Int{
+		new(big.Int).Mul(big1, big1),
+		new(big.Int).Mul(big1, big2),
+		new(big.Int).Mul(tall, big2),
 	}
-	for _, bitCount := range []int{
-		1, 64, 1000, 1 << 17, 4096 * 64, 1<<22 + 3, 1 << 26, 1<<30 + 1,
-	} {
-		b := digitBits(bitCount, bitCount)
-		if !safe(b, bitCount, bitCount) {
-			t.Fatalf("digitBits(%d) = %d is unsafe", bitCount, b)
+	previous := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(previous)
+	for _, procs := range []int{1, 2, 3, 4, 16} {
+		runtime.GOMAXPROCS(procs)
+		for i, pair := range [][2]*big.Int{{big1, big1}, {big1, big2}, {tall, big2}} {
+			if got := Mul(new(big.Int), pair[0], pair[1]); got.Cmp(want[i]) != 0 {
+				t.Fatalf("GOMAXPROCS=%d: product %d differs from math/big", procs, i)
+			}
 		}
-		if b < 32 && safe(b+1, bitCount, bitCount) {
-			t.Fatalf("digitBits(%d) = %d is not the widest", bitCount, b)
+	}
+}
+
+// The estimates choose the method, so they must keep the transform for large
+// squares and balanced products and math/big for a large operand times a few
+// words, where the transform has nothing to save.
+func TestMulMethodChoice(t *testing.T) {
+	t.Parallel()
+	for _, workers := range []int{1, 2, 4, 8} {
+		_, estimate := ssaPlanFor(45996, 45996, true, workers)
+		if reference := bigEstimate(45996, 45996, workers); estimate*3 > reference {
+			t.Errorf("workers=%d: transform square estimate %.0f ns is not under a third of math/big's %.0f ns", workers, estimate, reference)
+		}
+		_, estimate = ssaPlanFor(51746, 5750, false, workers)
+		if reference := bigEstimate(51746, 5750, workers); estimate >= reference {
+			t.Errorf("workers=%d: transform product estimate %.0f ns is not under math/big's %.0f ns", workers, estimate, reference)
+		}
+		_, estimate = ssaPlanFor(56597, 12, false, workers)
+		if reference := bigEstimate(56597, 12, workers); estimate <= reference {
+			t.Errorf("workers=%d: transform estimate %.0f ns for a 12-word multiplier is not above math/big's %.0f ns", workers, estimate, reference)
 		}
 	}
 }
@@ -212,56 +234,6 @@ func TestMulSmallOperandsDoNotAllocate(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Fatalf("Mul of small operands made %v allocations, want 0", allocs)
-	}
-}
-
-func TestUseTransformLimits(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		small, large int
-		want         bool
-	}{
-		{4095, 4095, false},
-		{4096, 4096, true},
-		{1023, 100000, false},
-		{1024, 6*1024 - 1, false},
-		{1024, 6 * 1024, true},
-		{100, 1 << 20, false},
-	} {
-		if got := useTransform(tc.small, tc.large); got != tc.want {
-			t.Errorf(
-				"useTransform(%d, %d) = %v, want %v",
-				tc.small, tc.large, got, tc.want,
-			)
-		}
-	}
-}
-
-// Not t.Parallel: the assertion is a wall-clock ratio, which sibling tests
-// running at the same time would skew.
-func TestMulFasterThanMathBigAtScale(t *testing.T) {
-	if testing.Short() || raceEnabled {
-		t.Skip("timing comparison needs an uninstrumented, full run")
-	}
-	r := rand.New(rand.NewSource(5))
-	x := randomBits(r, 1<<21)
-	best := func(f func()) time.Duration {
-		fastest := time.Duration(1<<63 - 1)
-		for range 3 {
-			start := time.Now()
-			f()
-			fastest = min(fastest, time.Since(start))
-		}
-		return fastest
-	}
-	var z big.Int
-	reference := best(func() { z.Mul(x, x) })
-	fast := best(func() { Mul(&z, x, x) })
-	if fast*3 > reference*2 {
-		t.Fatalf(
-			"Mul of a 2Mbit square took %v, math/big took %v: want at most 2/3",
-			fast, reference,
-		)
 	}
 }
 
