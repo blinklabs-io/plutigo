@@ -292,9 +292,7 @@ func mulChunked(z, x, y *big.Int, xw, yw []big.Word) *big.Int {
 			piece.SetBits(xw[from:to:to])
 			product.SetBits(bigWords(buf)[:0])
 			product.Mul(&piece, y)
-			mu.Lock()
-			addAt(res, product.Bits(), from)
-			mu.Unlock()
+			addLocked(&mu, res, product.Bits(), from)
 		}
 	})
 	z.SetBits(res)
@@ -302,6 +300,15 @@ func mulChunked(z, x, y *big.Int, xw, yw []big.Word) *big.Int {
 		z.Neg(z)
 	}
 	return z
+}
+
+// addLocked is addAt under mu. The deferred unlock matters: addAt panics when
+// src does not fit, and a mutex left locked would block every other piece,
+// so the phase could never finish and re-raise the panic on the caller.
+func addLocked(mu *sync.Mutex, dst, src []big.Word, off int) {
+	mu.Lock()
+	defer mu.Unlock()
+	addAt(dst, src, off)
 }
 
 // addAt adds src into dst starting at word offset off. dst must have room for

@@ -15,6 +15,7 @@
 package bigmul
 
 import (
+	"math/big"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -254,5 +255,34 @@ func TestParallelForRaisesPanicOnCaller(t *testing.T) {
 	t.Parallel()
 	for range 3 {
 		requirePanicReachesCaller(t, "parallelFor", func(fn func(lo, hi int)) { parallelFor(4, 16, fn) })
+	}
+}
+
+func TestMulChunkedRaisesPanicOnCaller(t *testing.T) {
+	t.Parallel()
+	if min(maxParallelism(), maxWorkers) < 2 {
+		t.Skip("mulChunked splits only with two or more workers")
+	}
+	x := new(big.Int).Lsh(big.NewInt(1), 64*4096-1)
+	x.Sub(x, big.NewInt(1))
+	y := new(big.Int).Lsh(big.NewInt(1), 64*8192-1)
+	y.Sub(y, big.NewInt(1))
+	xw, yw := x.Bits(), y.Bits()
+	// The result is sized from yw, which is a sixteenth of y, so every piece's
+	// product overflows it and addAt panics inside a worker.
+	yw = yw[:len(yw)/16]
+	done := make(chan any, 1)
+	go func() {
+		defer func() { done <- recover() }()
+		mulChunked(new(big.Int), x, y, xw, yw)
+	}()
+	// The deadline only bounds a failure; a passing run never waits for it.
+	select {
+	case got := <-done:
+		if got == nil {
+			t.Fatal("mulChunked returned although a worker's addAt overflowed")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("mulChunked never returned: a panicking worker left the mutex locked")
 	}
 }
