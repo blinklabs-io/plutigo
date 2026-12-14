@@ -500,7 +500,6 @@ func ssaConvolve(a, fy []uint64, p ssaPlan, tm *team, mode ssaMode, fill func(lo
 
 type pointwise struct {
 	nw, k   int
-	a, b    []uint64
 	diff    []uint64
 	product []big.Word
 }
@@ -508,8 +507,6 @@ type pointwise struct {
 func newPointwise(nw, k int) *pointwise {
 	return &pointwise{
 		nw: nw, k: k,
-		a:       make([]uint64, nw+1),
-		b:       make([]uint64, nw+1),
 		diff:    make([]uint64, nw+1),
 		product: make([]big.Word, 2*nw+8),
 	}
