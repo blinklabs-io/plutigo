@@ -24,8 +24,8 @@ import (
 // A transform array is megabytes, and the runtime hands freed memory of that
 // size back to the operating system between collections, so allocating one
 // per product spends more time in page faults than a small transform spends
-// computing. A sync.Pool does not help: it is emptied by every collection,
-// and a script that multiplies large integers collects often.
+// computing. A sync.Pool does not help: an item it holds survives at most two
+// collections, and a script that multiplies large integers collects often.
 //
 // What the cache holds is bounded in size, and it lets go of everything after
 // idleAfter without a product, so an idle process holds nothing.
@@ -34,6 +34,11 @@ type bufferCache struct {
 	free  [][]uint64
 	held  int // words in free
 	timer *time.Timer
+	// gen counts puts. An expiry carries the gen of the put that armed it
+	// and does nothing once another put has followed: a timer that already
+	// fired can run its callback after a later put, and that callback must
+	// not drop the buffers the put just returned.
+	gen uint64
 }
 
 const (
@@ -79,17 +84,22 @@ func (c *bufferCache) put(b []uint64) {
 	}
 	c.free = append(c.free, b[:cap(b)])
 	c.held += cap(b)
-	if c.timer == nil {
-		c.timer = time.AfterFunc(idleAfter, c.release)
-	} else {
-		c.timer.Reset(idleAfter)
+	c.gen++
+	gen := c.gen
+	if c.timer != nil {
+		c.timer.Stop()
 	}
+	c.timer = time.AfterFunc(idleAfter, func() { c.expire(gen) })
 }
 
-// release drops every cached buffer.
-func (c *bufferCache) release() {
+// expire drops every cached buffer unless a put has followed the one with
+// generation gen.
+func (c *bufferCache) expire(gen uint64) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gen {
+		return
+	}
 	c.free = nil
 	c.held = 0
-	c.mu.Unlock()
 }

@@ -62,12 +62,31 @@ func TestBufferCacheIsBoundedAndReleases(t *testing.T) {
 		t.Fatalf("cache kept a buffer larger than its bound")
 	}
 
-	c.release()
+	c.expire(c.gen)
 	if c.held != 0 || len(c.free) != 0 {
-		t.Fatalf("release left %d words in %d buffers", c.held, len(c.free))
+		t.Fatalf("expire left %d words in %d buffers", c.held, len(c.free))
 	}
 	if got := c.get(third); &got[0] == &first[0] || &got[0] == &second[0] {
 		t.Fatalf("get returned a buffer released earlier")
+	}
+}
+
+// An expiry whose timer fired before a later put, but which took the lock
+// only after that put, must keep what the put returned.
+func TestBufferCacheStaleExpiryKeepsLaterPut(t *testing.T) {
+	t.Parallel()
+	var c bufferCache
+	c.put(make([]uint64, 100))
+	stale := c.gen
+	later := make([]uint64, 200)
+	c.put(later)
+	c.expire(stale)
+	if got := c.get(200); &got[0] != &later[0] {
+		t.Fatal("a stale expiry dropped the buffer of a later put")
+	}
+	c.expire(c.gen)
+	if c.held != 0 || len(c.free) != 0 {
+		t.Fatalf("a current expiry left %d words in %d buffers", c.held, len(c.free))
 	}
 }
 
