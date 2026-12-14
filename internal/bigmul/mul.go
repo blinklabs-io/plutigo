@@ -74,6 +74,7 @@ type team struct {
 	stopped atomic.Bool
 	parked  atomic.Int32
 	wake    chan struct{}
+	exited  sync.WaitGroup
 }
 
 // teamJob is one phase: ranges of [0, n) that goroutines claim until none is
@@ -108,7 +109,7 @@ func startTeamSpinning(workers, spins int) *team {
 	}
 	t := &team{helpers: workers - 1, spins: spins, wake: make(chan struct{}, workers)}
 	for range t.helpers {
-		go t.help()
+		t.exited.Go(t.help)
 	}
 	return t
 }
@@ -205,7 +206,11 @@ func (t *team) run(n int, fn func(lo, hi int)) {
 	j.finish()
 }
 
-// stop ends the helpers.
+// stop ends the helpers and returns once they have exited. A helper keeps
+// the last phase it ran, whose closure holds the product's work arrays, so a
+// helper outliving its product would keep those arrays reachable. Waiting
+// cannot block for long: stop is called between phases, where no helper
+// runs fn, and every parked helper is woken.
 func (t *team) stop() {
 	if t == nil {
 		return
@@ -217,6 +222,7 @@ func (t *team) stop() {
 		default:
 		}
 	}
+	t.exited.Wait()
 }
 
 // Mul sets z to x*y and returns z, exactly as z.Mul(x, y) does. z may alias

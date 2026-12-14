@@ -147,6 +147,41 @@ func TestTeamStopEndsParkedHelpers(t *testing.T) {
 	}
 }
 
+// helpersRunning counts the goroutines of the process inside a team helper.
+func helpersRunning() int {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			return strings.Count(string(buf[:n]), "bigmul.(*team).help(")
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+// A helper holds the last phase it ran, and with it the product's work
+// arrays, until it exits; stop must not return before every helper has.
+// Not t.Parallel: it counts the helpers of the whole process.
+func TestTeamStopWaitsForHelpers(t *testing.T) {
+	for _, parking := range []bool{false, true} {
+		start := startTeam
+		if parking {
+			start = startParkingTeam
+		}
+		for range 20 {
+			tm := start(4)
+			tm.run(16, func(lo, hi int) {})
+			if parking {
+				waitParked(t, tm)
+			}
+			tm.stop()
+			if n := helpersRunning(); n != 0 {
+				t.Fatalf("parking %v: %d helpers still running after stop returned", parking, n)
+			}
+		}
+	}
+}
+
 // goroutineID returns the number the runtime prints for the calling goroutine.
 func goroutineID() string {
 	b := make([]byte, 64)
