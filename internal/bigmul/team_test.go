@@ -188,10 +188,16 @@ func goroutineID() string {
 	return strings.Fields(string(b[:runtime.Stack(b, false)]))[1]
 }
 
-// waitFor yields until cond holds, giving up after ten seconds.
-func waitFor(cond func() bool) {
+// waitFor yields until cond holds. After ten seconds it fails the test and
+// returns, so a phase whose ranges never meet as planned cannot pass. It uses
+// Errorf because it runs on helper goroutines, where Fatalf may not be called.
+func waitFor(t testing.TB, what string, cond func() bool) {
 	deadline := time.Now().Add(10 * time.Second)
-	for !cond() && time.Now().Before(deadline) {
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Errorf("timed out waiting until %s", what)
+			return
+		}
 		runtime.Gosched()
 	}
 }
@@ -215,12 +221,12 @@ func requirePanicReachesCaller(t *testing.T, name string, run func(fn func(lo, h
 			entered.Add(1)
 			if goroutineID() == caller {
 				callerEntered.Store(true)
-				waitFor(func() bool { return entered.Load() >= 2 })
+				waitFor(t, "another range has started", func() bool { return entered.Load() >= 2 })
 				callerPanicked.Store(true)
 				panic("range failed")
 			}
-			waitFor(callerEntered.Load)
-			waitFor(callerPanicked.Load)
+			waitFor(t, "the caller's range has started", callerEntered.Load)
+			waitFor(t, "the caller's range has panicked", callerPanicked.Load)
 			time.Sleep(20 * time.Millisecond)
 			panic("range failed")
 		})
