@@ -31,6 +31,7 @@ import (
 
 	"github.com/blinklabs-io/plutigo/builtin"
 	"github.com/blinklabs-io/plutigo/data"
+	"github.com/blinklabs-io/plutigo/internal/bigmul"
 	"github.com/blinklabs-io/plutigo/syn"
 	"github.com/btcsuite/btcd/btcec/v2"
 	ecdsa "github.com/btcsuite/btcd/btcec/v2/ecdsa"
@@ -385,7 +386,7 @@ func (m *Machine[T]) evalBinaryIntegerBuiltin(
 		}
 
 		var newInt big.Int
-		newInt.Mul(arg1.value, arg2.value)
+		bigmul.Mul(&newInt, arg1.value, arg2.value)
 		return m.allocConstant(m.allocIntegerConstant(&newInt)), true, nil
 	case builtin.DivideInteger:
 		if arg2.value.Sign() == 0 {

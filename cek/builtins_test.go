@@ -22,6 +22,7 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	mrand "math/rand"
 	"reflect"
 	"strings"
 	"testing"
@@ -381,6 +382,53 @@ func TestMultiplyIntegerBuiltin(t *testing.T) {
 
 	if i.Inner.Cmp(big.NewInt(42)) != 0 {
 		t.Fatalf("expected 42, got %v", i.Inner)
+	}
+}
+
+// TestMultiplyIntegerBuiltinLargeOperandsMatchBigInt checks multiplyInteger on
+// operands large enough for the transform-based product, including the
+// square of equal operands and mixed signs, and that the arguments are left
+// unchanged.
+func TestMultiplyIntegerBuiltinLargeOperandsMatchBigInt(t *testing.T) {
+	t.Parallel()
+	r := mrand.New(mrand.NewSource(7))
+	random := func(bitCount int) *big.Int {
+		x := new(big.Int).Rand(r, new(big.Int).Lsh(big.NewInt(1), uint(bitCount)))
+		return x.SetBit(x, bitCount-1, 1)
+	}
+	a := random(500_000)
+	b := random(700_000)
+	for _, tc := range []struct {
+		name        string
+		left, right *big.Int
+	}{
+		{"balanced", a, b},
+		{"square", a, new(big.Int).Set(a)},
+		{"negative square", a, new(big.Int).Neg(a)},
+		{"mixed signs", new(big.Int).Neg(b), a},
+		{"unbalanced transform", random(70_400), random(450_000)},
+		{"unbalanced chunked", random(40_000), random(1_200_000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			left := new(big.Int).Set(tc.left)
+			right := new(big.Int).Set(tc.right)
+			fn := newTestBuiltin(builtin.MultiplyInteger)
+			fn = fn.ApplyArg(&Constant{&syn.Integer{Inner: left}})
+			fn = fn.ApplyArg(&Constant{&syn.Integer{Inner: right}})
+			m := newTestMachine()
+			m.ExBudget = ExBudget{Cpu: 1 << 62, Mem: 1 << 62}
+			got := expectInteger(
+				t,
+				expectConstant(t, evalBuiltin(t, m, fn)),
+			).Inner
+			if want := new(big.Int).Mul(tc.left, tc.right); got.Cmp(want) != 0 {
+				t.Fatalf("multiplyInteger result differs from math/big")
+			}
+			if left.Cmp(tc.left) != 0 || right.Cmp(tc.right) != 0 {
+				t.Fatalf("multiplyInteger modified its arguments")
+			}
+		})
 	}
 }
 

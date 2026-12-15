@@ -18,6 +18,7 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"math/big"
+	mrand "math/rand"
 	"sync/atomic"
 	"testing"
 
@@ -454,6 +455,50 @@ func BenchmarkDropListDataBacked(b *testing.B) {
 					Cpu: 1 << 62,
 					Mem: 1 << 62,
 				}
+				result, err := machine.evalBuiltinApp(builtinValue)
+				if err != nil {
+					b.Fatalf("evalBuiltinApp failed: %v", err)
+				}
+				benchmarkValueSink = result
+			}
+		})
+	}
+}
+
+func BenchmarkMultiplyIntegerLarge(b *testing.B) {
+	randomInt := func(r *mrand.Rand, bitCount int) *big.Int {
+		x := new(big.Int).Rand(r, new(big.Int).Lsh(big.NewInt(1), uint(bitCount)))
+		return x.SetBit(x, bitCount-1, 1)
+	}
+	r := mrand.New(mrand.NewSource(1))
+	for _, shape := range []struct {
+		name        string
+		left, right int
+	}{
+		{"Balanced1Mbit", 1 << 20, 1 << 20},
+		{"Square3Mbit", 2943725, 0},
+		{"Unbalanced", 367966, 2943725},
+	} {
+		left := randomInt(r, shape.left)
+		right := left
+		if shape.right != 0 {
+			right = randomInt(r, shape.right)
+		}
+		b.Run(shape.name, func(b *testing.B) {
+			machine := NewMachine[syn.DeBruijn](
+				lang.LanguageVersionV3,
+				0,
+				testEvalContext(),
+			)
+			builtinValue := &Builtin[syn.DeBruijn]{Func: builtin.MultiplyInteger}
+			builtinValue = builtinValue.ApplyArg(
+				&Constant{Constant: &syn.Integer{Inner: left}},
+			)
+			builtinValue = builtinValue.ApplyArg(
+				&Constant{Constant: &syn.Integer{Inner: right}},
+			)
+			for b.Loop() {
+				machine.ExBudget = ExBudget{Cpu: 1 << 62, Mem: 1 << 62}
 				result, err := machine.evalBuiltinApp(builtinValue)
 				if err != nil {
 					b.Fatalf("evalBuiltinApp failed: %v", err)
