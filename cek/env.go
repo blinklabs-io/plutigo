@@ -30,11 +30,16 @@ import (
 // A node with a nil jump was built without Extend or Machine.extendEnv (a
 // literal in package-local code); lookups walk such nodes linearly until they
 // reach an indexed node.
+//
+// holdsLarge records that this node or an ancestor holds a large integer,
+// directly or inside a value that captures one. It shares the word the
+// depth would otherwise pad, so it does not enlarge the node.
 type Env[T syn.Eval] struct {
-	data  Value[T]
-	next  *Env[T]
-	jump  *Env[T]
-	depth int
+	data       Value[T]
+	next       *Env[T]
+	jump       *Env[T]
+	depth      int32
+	holdsLarge bool
 }
 
 func lookupEnv[T syn.Eval](env *Env[T], idx int) (Value[T], bool) {
@@ -82,14 +87,14 @@ func envAncestor[T syn.Eval](env *Env[T], distance int) *Env[T] {
 		}
 		distance--
 	}
-	target := env.depth - distance
+	target := int(env.depth) - distance
 	if target < 1 {
 		return nil
 	}
 	// Every indexed node's jump is a strict ancestor except the root's, which
 	// points at itself; the root has depth 1 <= target, so the loop ends.
-	for env.depth != target {
-		if env.jump.depth >= target {
+	for int(env.depth) != target {
+		if int(env.jump.depth) >= target {
 			env = env.jump
 		} else {
 			env = env.next
@@ -125,9 +130,36 @@ func initEnvLink[T syn.Eval](env, parent *Env[T]) {
 	}
 }
 
+// envHoldsLarge reports whether a node binding data below parent holds a large
+// integer, directly or through a closure over an environment that does. It is
+// O(1): every environment answers for the bindings above it. It is out of
+// line so that the binding path, which runs for every variable, carries none
+// of its type checks.
+//
+//go:noinline
+func envHoldsLarge[T syn.Eval](parent *Env[T], data Value[T]) bool {
+	return parent != nil && parent.holdsLarge || closureCapturesLarge[T](data) ||
+		isLargeIntegerValue[T](data)
+}
+
+// closureCapturesLarge reports whether v is a lambda or delayed term whose
+// environment holds a large integer.
+//
+//go:noinline
+func closureCapturesLarge[T syn.Eval](v Value[T]) bool {
+	switch v := v.(type) {
+	case *Lambda[T]:
+		return v != nil && v.Env != nil && v.Env.holdsLarge
+	case *Delay[T]:
+		return v != nil && v.Env != nil && v.Env.holdsLarge
+	}
+	return false
+}
+
 func (e *Env[T]) Extend(data Value[T]) *Env[T] {
 	env := &Env[T]{
-		data: data,
+		data:       data,
+		holdsLarge: envHoldsLarge(e, data),
 	}
 	initEnvLink(env, e)
 	return env

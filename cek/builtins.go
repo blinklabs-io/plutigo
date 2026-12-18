@@ -3686,11 +3686,7 @@ func byteStringToInteger[T syn.Eval](
 		newInt.SetBytes(reversed)
 	}
 
-	value := &Constant{&syn.Integer{
-		Inner: newInt,
-	}}
-
-	return value, nil
+	return m.heapIntegerConstant(newInt), nil
 }
 
 // ============================================================================
@@ -4582,7 +4578,7 @@ func expModInteger[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 		// Positive exponent: standard modular exponentiation
 		z := new(big.Int)
 		z.Exp(bb, e, mm)
-		return &Constant{&syn.Integer{Inner: z}}, nil
+		return m.heapIntegerConstant(z), nil
 
 	default:
 		// Negative exponent: need to compute modular inverse
@@ -4624,7 +4620,7 @@ func expModInteger[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 		result := new(big.Int)
 		result.Exp(x, absE, mm)
 
-		return &Constant{&syn.Integer{Inner: result}}, nil
+		return m.heapIntegerConstant(result), nil
 	}
 }
 

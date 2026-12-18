@@ -8,6 +8,27 @@ import (
 	"github.com/blinklabs-io/plutigo/syn"
 )
 
+// popFrame drops the frame at frameIdx, the top of the stack, which frame
+// points to. The slice keeps a popped slot reachable above its length, so once
+// a large integer exists the slot's references are cleared: a stale frame
+// would keep its environment and values, and any large integer they hold,
+// until the slot is reused or the run ends. Before that nothing a frame can
+// reference holds one.
+func (m *Machine[T]) popFrame(frame *stackFrame[T], frameIdx int) {
+	if m.largeSeen {
+		clearPoppedFrame(frame)
+	}
+	m.frameStack = m.frameStack[:frameIdx]
+}
+
+//go:noinline
+func clearPoppedFrame[T syn.Eval](frame *stackFrame[T]) {
+	frame.value = nil
+	frame.builtin = nil
+	frame.env = nil
+	frame.resolvedFields = nil
+}
+
 // This loop mirrors the checked variant so Machine.Run does not carry
 // cancellation state through every CEK step.
 func runStackDeBruijnUnchecked(
@@ -317,7 +338,7 @@ evalValue:
 		switch frame.kind {
 		case frameAwaitArg:
 			function := frame.value
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			if lambda, ok := function.(*Lambda[syn.DeBruijn]); ok {
 				currentTerm = lambda.AST.Body
@@ -340,14 +361,14 @@ evalValue:
 		case frameAwaitArgLambda:
 			env := frame.env
 			body := frame.term
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			currentTerm = body
 			currentEnv = m.extendEnv(env, currentValue)
 			goto evalTerm
 		case frameAwaitArgBuiltin:
 			builtinValue := frame.builtin
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			var err error
 			currentTerm, currentEnv, currentValue, returning, err = m.applyEvaluateStack(
@@ -364,7 +385,7 @@ evalValue:
 		case frameAwaitFunTerm:
 			env := frame.env
 			term := frame.term
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			if isImmediateTermDeBruijn(term) {
 				argValue, err := computeKnownImmediateValueDeBruijn(m, steps, env, term)
@@ -395,7 +416,7 @@ evalValue:
 			goto evalTerm
 		case frameAwaitFunValue:
 			arg := frame.value
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			if lambda, ok := currentValue.(*Lambda[syn.DeBruijn]); ok {
 				currentTerm = lambda.AST.Body
@@ -416,7 +437,7 @@ evalValue:
 			}
 			goto evalTerm
 		case frameForce:
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			var err error
 			currentTerm, currentEnv, currentValue, returning, err = m.forceEvaluateStack(
@@ -434,7 +455,7 @@ evalValue:
 			if len(frame.fields) == 0 {
 				resolvedFields := frame.resolvedFields
 				tag := frame.tag
-				m.frameStack = m.frameStack[:frameIdx]
+				m.popFrame(frame, frameIdx)
 
 				currentValue = m.allocConstr(tag, resolvedFields)
 				goto evalValue
@@ -448,7 +469,7 @@ evalValue:
 		case frameCases:
 			env := frame.env
 			branches := frame.branches
-			m.frameStack = m.frameStack[:frameIdx]
+			m.popFrame(frame, frameIdx)
 
 			var err error
 			currentTerm, currentEnv, currentValue, returning, err = m.caseEvaluateStack(
