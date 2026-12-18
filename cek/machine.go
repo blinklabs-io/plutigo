@@ -135,6 +135,11 @@ type Machine[T syn.Eval] struct {
 	// to preserve cooperative cancellation.
 	activeContext context.Context
 
+	// largeSeen records that the run has created a large integer. Until it
+	// has, no environment can hold one, so binding and closing over values
+	// skips the checks that keep such environments off the arenas.
+	largeSeen bool
+
 	argHolder argHolder[T]
 	// Scratch for evalBuiltinAppReady and evalBuiltinAppWithArg.
 	readyBuiltin     Builtin[T]
@@ -645,6 +650,9 @@ func resetRetainedValueArena[S any](
 }
 
 func (m *Machine[T]) allocDelay(term *syn.Delay[T], env *Env[T]) *Delay[T] {
+	if m.largeSeen && env != nil && env.holdsLarge {
+		return &Delay[T]{AST: term, Env: env}
+	}
 	delay := allocArenaSlot(
 		&m.delayChunks,
 		&m.delayChunkPos,
@@ -667,6 +675,9 @@ func (m *Machine[T]) allocConstr(tag uint64, fields []Value[T]) *Constr[T] {
 }
 
 func (m *Machine[T]) allocLambda(term *syn.Lambda[T], env *Env[T]) *Lambda[T] {
+	if m.largeSeen && env != nil && env.holdsLarge {
+		return &Lambda[T]{AST: term, Env: env}
+	}
 	lambda := allocArenaSlot(
 		&m.lambdaChunks,
 		&m.lambdaChunkPos,
@@ -681,6 +692,7 @@ func (m *Machine[T]) allocConstant(con syn.IConstant) *Constant {
 	// An arena slot stays reachable until the run ends, so a large integer
 	// must not be referenced from one.
 	if i, ok := con.(*syn.Integer); ok && isLargeInteger(i.Inner) {
+		m.largeSeen = true
 		return &Constant{Constant: con}
 	}
 	constant := allocArenaSlot(
@@ -738,8 +750,32 @@ func builtinArgsHoldLargeInteger[T syn.Eval](args *BuiltinArgs[T]) bool {
 	return false
 }
 
+// builtinArgsCaptureLargeEnv reports whether extra, or a partial application's
+// arguments, hold a lambda or delayed term whose environment holds a large
+// integer. Such a closure is allocated outside the arenas, and a builtin or
+// argument node in an arena would keep it, and the integer, reachable until
+// the run ends. The check is out of line so the caller, which runs for every
+// builtin argument, stays small.
+//
+//go:noinline
+func builtinArgsCaptureLargeEnv[T syn.Eval](
+	args *BuiltinArgs[T],
+	extra Value[T],
+) bool {
+	if closureCapturesLarge[T](extra) {
+		return true
+	}
+	for ; args != nil; args = args.next {
+		if closureCapturesLarge[T](args.data) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Machine[T]) allocIntegerConstant(inner *big.Int) *syn.Integer {
 	if isLargeInteger(inner) {
+		m.largeSeen = true
 		large := &syn.Integer{}
 		large.SetInner(inner)
 		return large
@@ -884,7 +920,8 @@ func (m *Machine[T]) extendBuiltinArgs(
 	data Value[T],
 ) *BuiltinArgs[T] {
 	var args *BuiltinArgs[T]
-	if isLargeIntegerValue[T](data) || builtinArgsHoldLargeInteger(next) {
+	if isLargeIntegerValue[T](data) || builtinArgsHoldLargeInteger(next) ||
+		m.largeSeen && builtinArgsCaptureLargeEnv(next, data) {
 		args = &BuiltinArgs[T]{}
 	} else {
 		args = allocArenaSlot(
@@ -908,7 +945,8 @@ func (m *Machine[T]) allocBuiltin(
 		return m.builtinNoArgValues[fn][forces]
 	}
 	var builtinValue *Builtin[T]
-	holdsLarge := builtinArgsHoldLargeInteger(args)
+	holdsLarge := builtinArgsHoldLargeInteger(args) ||
+		m.largeSeen && builtinArgsCaptureLargeEnv(args, nil)
 	if holdsLarge {
 		builtinValue = &Builtin[T]{}
 	} else {
@@ -1091,7 +1129,21 @@ func chooseAvailableBuiltins(
 	return newAvailableBuiltins(version, protoMajor)
 }
 
+// extendEnvOnHeap binds data below parent outside the arena. The node is
+// marked so that every binding and closure below it stays off the arena too.
+func extendEnvOnHeap[T syn.Eval](parent *Env[T], data Value[T]) *Env[T] {
+	env := &Env[T]{data: data, holdsLarge: true}
+	initEnvLink(env, parent)
+	return env
+}
+
+// extendEnv binds data below parent. A binding that holds a large integer, and
+// every binding below it, goes on the heap: an arena node stays reachable until
+// the run ends and would keep the integer reachable through its chain.
 func (m *Machine[T]) extendEnv(parent *Env[T], data Value[T]) *Env[T] {
+	if m.largeSeen && envHoldsLarge(parent, data) {
+		return extendEnvOnHeap(parent, data)
+	}
 	off := m.envActiveOff
 	chunk := m.envActiveChunk
 	if off == len(chunk) {
@@ -1208,11 +1260,13 @@ func (m *Machine[T]) dropEnvArena() {
 }
 
 func (m *Machine[T]) resetValueArenas() {
+	m.largeSeen = false
 	m.resetUnConstrDataCache()
 	m.resetRetainedValueArenas(false)
 }
 
 func (m *Machine[T]) lazyPrepareValueArenas() {
+	m.largeSeen = false
 	m.resetUnConstrDataCache()
 	m.resetRetainedValueArenas(true)
 }
