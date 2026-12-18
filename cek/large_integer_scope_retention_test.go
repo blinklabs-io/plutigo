@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blinklabs-io/plutigo/builtin"
 	"github.com/blinklabs-io/plutigo/lang"
 	"github.com/blinklabs-io/plutigo/syn"
 )
@@ -242,4 +243,95 @@ func TestEnvBindingsLeaveArenaOnlyBelowLargeInteger(t *testing.T) {
 	expectArena("delay beside a large integer", &m.delayChunkPos, true, func() {
 		m.allocDelay(delay, outer)
 	})
+}
+
+// Every builtin that can return a large integer marks the run as holding one;
+// a builtin that did not would leave its result bound on the arenas.
+func TestBuiltinsReturningLargeIntegerMarkTheRun(t *testing.T) {
+	t.Parallel()
+
+	largeBytes := make([]byte, largeIntegerWords*8+8)
+	for i := range largeBytes {
+		largeBytes[i] = 0xa5
+	}
+	large := new(big.Int).SetBytes(largeBytes)
+	// The largest modulus expModInteger accepts; the base is a unit modulo it.
+	modulus := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 8191), big.NewInt(1))
+	base := new(big.Int).Sub(modulus, big.NewInt(2))
+	integer := func(v *big.Int) Value[syn.DeBruijn] {
+		return &Constant{&syn.Integer{Inner: v}}
+	}
+	cases := []struct {
+		name string
+		fn   builtin.DefaultFunction
+		args []Value[syn.DeBruijn]
+	}{
+		{"multiplyInteger", builtin.MultiplyInteger, []Value[syn.DeBruijn]{
+			integer(large), integer(large),
+		}},
+		{"byteStringToInteger", builtin.ByteStringToInteger, []Value[syn.DeBruijn]{
+			&Constant{&syn.Bool{Inner: true}},
+			&Constant{&syn.ByteString{Inner: largeBytes}},
+		}},
+		{"expModInteger", builtin.ExpModInteger, []Value[syn.DeBruijn]{
+			integer(base), integer(big.NewInt(3)), integer(modulus),
+		}},
+		{"expModInteger negative exponent", builtin.ExpModInteger, []Value[syn.DeBruijn]{
+			integer(base), integer(big.NewInt(-3)), integer(modulus),
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := NewMachine[syn.DeBruijn](
+				lang.LanguageVersionV3,
+				0,
+				NewDefaultEvalContext(lang.LanguageVersionV3, ProtoVersion{Major: 12}),
+			)
+			m.ExBudget = ExBudget{Mem: 1 << 60, Cpu: 1 << 60}
+			b := newTestBuiltin(tc.fn)
+			for _, arg := range tc.args {
+				b = b.ApplyArg(arg)
+			}
+			val := evalBuiltin(t, m, b)
+			if !isLargeIntegerValue[syn.DeBruijn](val) {
+				t.Fatalf("%s returned %T, not a large integer", tc.name, val)
+			}
+			if !m.largeSeen {
+				t.Errorf("%s returned a large integer without marking the run", tc.name)
+			}
+		})
+	}
+}
+
+// A run that created a large integer leaves the machine unmarked, whether or
+// not it was the machine's first, so the next run starts without the checks.
+func TestLargeIntegerMarkEndsWithTheRun(t *testing.T) {
+	t.Parallel()
+
+	program, err := syn.Parse("(program 1.1.0 [ (lam x (con integer 1)) " +
+		"[ [ (builtin multiplyInteger) (con integer " +
+		new(big.Int).Lsh(big.NewInt(1), largeIntegerWords*64+1).String() +
+		") ] (con integer 3) ] ])")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	deBruijn, err := syn.NameToDeBruijn(program)
+	if err != nil {
+		t.Fatalf("NameToDeBruijn: %v", err)
+	}
+	m := NewMachine[syn.DeBruijn](
+		lang.LanguageVersionV3,
+		0,
+		NewDefaultEvalContext(lang.LanguageVersionV3, ProtoVersion{Major: 12}),
+	)
+	for run := 1; run <= 2; run++ {
+		m.ExBudget = ExBudget{Mem: 1 << 60, Cpu: 1 << 60}
+		if _, err := m.Run(deBruijn.Term); err != nil {
+			t.Fatalf("run %d: %v", run, err)
+		}
+		if m.largeSeen {
+			t.Errorf("run %d left the machine marked as holding a large integer", run)
+		}
+	}
 }

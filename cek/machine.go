@@ -773,6 +773,15 @@ func builtinArgsCaptureLargeEnv[T syn.Eval](
 	return false
 }
 
+// heapIntegerConstant wraps inner in a heap-allocated constant, marking the
+// run when inner is a large integer as allocIntegerConstant does.
+func (m *Machine[T]) heapIntegerConstant(inner *big.Int) *Constant {
+	if isLargeInteger(inner) {
+		m.largeSeen = true
+	}
+	return &Constant{&syn.Integer{Inner: inner}}
+}
+
 func (m *Machine[T]) allocIntegerConstant(inner *big.Int) *syn.Integer {
 	if isLargeInteger(inner) {
 		m.largeSeen = true
@@ -1509,6 +1518,7 @@ func (m *Machine[T]) resetRetainedValueArenaAt(
 }
 
 func (m *Machine[T]) dropValueArenas() {
+	m.largeSeen = false
 	m.resetUnConstrDataCache()
 	m.constrChunks = nil
 	m.constrChunkPos = 0
