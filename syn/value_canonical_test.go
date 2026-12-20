@@ -169,6 +169,39 @@ func TestNewValueNormalizesEntries(t *testing.T) {
 	}
 }
 
+func TestNewValueFromDataOwnsCanonicalEntries(t *testing.T) {
+	policyID := &data.ByteString{Inner: []byte{0xaa}}
+	tokenID := &data.ByteString{Inner: []byte{0x01}}
+	quantity := &data.Integer{Inner: big.NewInt(-7)}
+	valueMap := data.WrapMap([][2]data.PlutusData{{
+		policyID,
+		data.WrapMap([][2]data.PlutusData{{tokenID, quantity}}),
+	}})
+
+	value, err := NewValueFromData(valueMap)
+	if err != nil {
+		t.Fatalf("NewValueFromData: %v", err)
+	}
+	if total, policies, maxInner, ok := value.Sizes(); !ok || total != 1 || policies != 1 || maxInner != 1 {
+		t.Fatalf("Sizes = (%d, %d, %d, %t)", total, policies, maxInner, ok)
+	}
+	if value.cachedNegatives != 1 {
+		t.Fatalf("negative count = %d, want 1", value.cachedNegatives)
+	}
+
+	policyID.Inner[0] = 0xbb
+	tokenID.Inner[0] = 0x02
+	quantity.Inner.SetInt64(9)
+	got, found := value.LookupCoin([]byte{0xaa}, []byte{0x01})
+	if !found || got.Cmp(big.NewInt(-7)) != 0 {
+		t.Fatalf("LookupCoin after input mutation = (%v, %t), want (-7, true)", got, found)
+	}
+	if got, want := valuePrettyForTest(value), valueTextPrettyForTest(t,
+		`[(#aa, [(#01, -7)])]`); got != want {
+		t.Fatalf("Value after input mutation = %q, want %q", got, want)
+	}
+}
+
 func TestDecodeValueConstantNormalizes(t *testing.T) {
 	entries := []IConstant{
 		valueEntryForTest([]byte{0xbb},
