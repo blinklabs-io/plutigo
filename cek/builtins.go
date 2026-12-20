@@ -5560,7 +5560,8 @@ func unValueData[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 		}
 	}
 
-	if err := (data.Value{Inner: dmap}).Validate(); err != nil {
+	value, err := syn.NewValueFromData(dmap)
+	if err != nil {
 		code := ErrCodeInvalidArgument
 		if errors.Is(err, data.ErrValueQuantityRange) {
 			code = ErrCodeOverflow
@@ -5569,48 +5570,6 @@ func unValueData[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 			Code:    code,
 			Builtin: "unValueData",
 			Message: err.Error(),
-		}
-	}
-
-	// Validate guarantees every key is a bytestring and every quantity an integer.
-	result := make([]syn.IConstant, 0, dmap.Len())
-	for _, pair := range dmap.Pairs() {
-		policyData, _ := pair[0].(*data.ByteString)
-		tokensData, _ := pair[1].(*data.Map)
-		tokenPairs := make([]syn.IConstant, 0, tokensData.Len())
-		for _, tkPair := range tokensData.Pairs() {
-			tokenData, _ := tkPair[0].(*data.ByteString)
-			amtData, _ := tkPair[1].(*data.Integer)
-			tokenPairs = append(tokenPairs, &syn.ProtoPair{
-				FstType: &syn.TByteString{},
-				SndType: &syn.TInteger{},
-				First:   &syn.ByteString{Inner: tokenData.Inner},
-				Second:  &syn.Integer{Inner: new(big.Int).Set(amtData.Inner)},
-			})
-		}
-
-		result = append(result, &syn.ProtoPair{
-			FstType: &syn.TByteString{},
-			SndType: &syn.TList{
-				Typ: &syn.TPair{
-					First:  &syn.TByteString{},
-					Second: &syn.TInteger{},
-				},
-			},
-			First: &syn.ByteString{Inner: policyData.Inner},
-			Second: syn.WrapProtoList(&syn.TPair{
-				First:  &syn.TByteString{},
-				Second: &syn.TInteger{},
-			},
-				tokenPairs),
-		})
-	}
-
-	value, err := syn.NewValue(result)
-	if err != nil {
-		return nil, &InternalError{
-			Code:    ErrCodeInternalError,
-			Message: "construct decoded value: " + err.Error(),
 		}
 	}
 	return &Constant{value}, nil

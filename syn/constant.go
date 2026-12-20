@@ -221,6 +221,55 @@ func NewValue(entries []IConstant) (*Value, error) {
 	return newOwnedValue(cloneValueEntries(normalized)), nil
 }
 
+// NewValueFromData converts a canonical Plutus Value map into an immutable
+// Value. It validates the map before taking an independent copy of its keys and
+// quantities, so the resulting entries need no further normalization.
+func NewValueFromData(valueMap *data.Map) (*Value, error) {
+	if err := (data.Value{Inner: valueMap}).Validate(); err != nil {
+		return nil, err
+	}
+
+	entries := make([]IConstant, len(valueMap.Pairs()))
+	tokenListType := valueEntryType.Second.(*TList)
+	var total, maxInner, negatives int
+	for i, pair := range valueMap.Pairs() {
+		policy := pair[0].(*data.ByteString)
+		tokenMap := pair[1].(*data.Map)
+		tokenPairs := make([]IConstant, len(tokenMap.Pairs()))
+		for j, token := range tokenMap.Pairs() {
+			tokenID := token[0].(*data.ByteString)
+			amount := token[1].(*data.Integer)
+			if amount.Inner.Sign() < 0 {
+				negatives++
+			}
+			tokenPairs[j] = &ProtoPair{
+				FstType: valueTokenType.First,
+				SndType: valueTokenType.Second,
+				First: &ByteString{
+					Inner: append([]byte(nil), tokenID.Inner...),
+				},
+				Second: newInteger(new(big.Int).Set(amount.Inner)),
+			}
+		}
+		total += len(tokenPairs)
+		maxInner = max(maxInner, len(tokenPairs))
+		entries[i] = &ProtoPair{
+			FstType: valueEntryType.First,
+			SndType: valueEntryType.Second,
+			First: &ByteString{
+				Inner: append([]byte(nil), policy.Inner...),
+			},
+			Second: WrapProtoList(tokenListType.Typ, tokenPairs),
+		}
+	}
+	return &Value{
+		entries:         entries,
+		cachedTotalSize: total + 1,
+		cachedMaxInner:  maxInner,
+		cachedNegatives: negatives,
+	}, nil
+}
+
 func newOwnedValue(entries []IConstant) *Value {
 	return &Value{
 		entries:         entries,
