@@ -74,6 +74,182 @@ func TestLazyDataUnwrapsToTheSameList(t *testing.T) {
 	}
 }
 
+func TestLazyDataSizingDoesNotAllocateCursors(t *testing.T) {
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	two := data.PlutusData(data.NewInteger(big.NewInt(2)))
+	items := newDataListAlloc[syn.DeBruijn]()
+	consOntoSlice(&items.c, one, []data.PlutusData{two})
+	pairs := newDataMapAlloc[syn.DeBruijn]()
+	consOntoSlice(&pairs.c, [2]data.PlutusData{one, two}, nil)
+	itemSrc, err := lazyDataItems[syn.DeBruijn](&items.v, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairSrc, err := lazyDataPairs[syn.DeBruijn](&pairs.v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pd := range map[string]data.PlutusData{
+		"list":   newLazyList(itemSrc),
+		"constr": newLazyConstr(big.NewInt(0), itemSrc),
+		"map":    newLazyMap(pairSrc),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := dataExMemChecked(pd, nil); err != nil {
+				t.Fatal(err)
+			}
+			allocs := testing.AllocsPerRun(100, func() {
+				if _, err := dataExMemChecked(pd, nil); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if allocs != 0 {
+				t.Fatalf("lazy data sizing allocated %v times, want 0", allocs)
+			}
+		})
+	}
+}
+
+// TestLazyDataSizingRejectsNilChildren checks that sizing a lazy container
+// rejects a nil child in any position, as it does for the same child in an
+// eager container, rather than skipping it.
+func TestLazyDataSizingRejectsNilChildren(t *testing.T) {
+	t.Parallel()
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	constPair := func(first, second data.PlutusData) syn.IConstant {
+		return &syn.ProtoPair{
+			First:  &syn.Data{Inner: first},
+			Second: &syn.Data{Inner: second},
+		}
+	}
+	for name, tc := range map[string]struct {
+		pairs [][2]data.PlutusData
+	}{
+		"nil value": {[][2]data.PlutusData{{one, nil}}},
+		"nil key":   {[][2]data.PlutusData{{nil, one}}},
+		"nil value after valid pair": {
+			[][2]data.PlutusData{{one, one}, {one, nil}},
+		},
+	} {
+		t.Run("map/"+name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := dataExMemChecked(data.NewMap(tc.pairs), nil); err == nil {
+				t.Fatal("eager map accepted a nil child")
+			}
+			pairs := newDataMapAlloc[syn.DeBruijn]()
+			consOntoSlice(&pairs.c, tc.pairs[0], tc.pairs[1:])
+			src, err := lazyDataPairs[syn.DeBruijn](&pairs.v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dataExMemChecked(newLazyMap(src), nil); err == nil {
+				t.Fatal("lazy map accepted a nil child")
+			}
+		})
+	}
+	t.Run("const pairs/nil value", func(t *testing.T) {
+		t.Parallel()
+		var cell consCell[syn.IConstant]
+		consOntoSlice(&cell, constPair(one, nil), nil)
+		src := &constCellSource[[2]data.PlutusData]{
+			typ:  sharedPairDataType,
+			cell: &cell,
+			conv: mapDataElem,
+		}
+		if _, err := dataExMemChecked(newLazyMap(src), nil); err == nil {
+			t.Fatal("lazy constant map accepted a nil child")
+		}
+	})
+}
+
+// TestLazyDataSizingNested checks that sizing lazy containers nested deeper
+// than the walker keeps cursors inline gives the size of the same eager data,
+// from both walkers.
+func TestLazyDataSizingNested(t *testing.T) {
+	t.Parallel()
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	lazy := one
+	eager := one
+	for range 2*lazyCursorsInline + 1 {
+		items := newDataListAlloc[syn.DeBruijn]()
+		consOntoSlice(&items.c, lazy, []data.PlutusData{one})
+		src, err := lazyDataItems[syn.DeBruijn](&items.v, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lazy = newLazyList(src)
+		eager = data.NewList(eager, one)
+	}
+	want, err := dataExMemChecked(eager, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := dataExMemChecked(lazy, nil)
+	if err != nil || got != want {
+		t.Fatalf("lazy size = %d, %v; want %d", got, err, want)
+	}
+	got, err = equalsDataMinExMemChecked(lazy, lazy, nil)
+	if err != nil || got != want {
+		t.Fatalf("lazy equals size = %d, %v; want %d", got, err, want)
+	}
+}
+
+func nestedDataLists(depth, width int) data.PlutusData {
+	if depth == 0 {
+		return data.NewInteger(big.NewInt(1))
+	}
+	items := make([]data.PlutusData, width)
+	for i := range items {
+		items[i] = nestedDataLists(depth-1, width)
+	}
+	return data.NewList(items...)
+}
+
+// BenchmarkEagerDataSizing measures sizing of data that is not built over
+// mkCons lists, which must not pay for the lazy walk.
+func BenchmarkEagerDataSizing(b *testing.B) {
+	nested := nestedDataLists(5, 4)
+	b.Run("nested lists", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := dataExMemChecked(nested, nil); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	small := data.NewConstr(
+		0,
+		data.NewInteger(big.NewInt(1)),
+		data.NewList(data.NewInteger(big.NewInt(2))),
+	)
+	b.Run("small equals", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := equalsDataMinExMemChecked(small, small, nil); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func BenchmarkLazyDataSizing(b *testing.B) {
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	items := newDataListAlloc[syn.DeBruijn]()
+	consOntoSlice(&items.c, one, []data.PlutusData{one})
+	src, err := lazyDataItems[syn.DeBruijn](&items.v, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	pd := newLazyList(src)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := dataExMemChecked(pd, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // TestConsLengthRejectsOverflow checks that a cell length that does not fit
 // its int32 is refused rather than wrapped.
 func TestConsLengthRejectsOverflow(t *testing.T) {
