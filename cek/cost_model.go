@@ -430,19 +430,47 @@ func dataExMem(x data.PlutusData) func() ExMem {
 // once, when the walk enters it: a list or constructor's items, a map's
 // pairs, a value's single map, or a cursor over a list built by mkCons, so
 // each step is an index rather than a type switch.
+//
+// A cursor is large, so it is kept in the walker's own stack rather than in
+// the frame, which every walk copies; for a lazy frame next is the index of
+// its cursor there.
 type dataWalkFrame struct {
 	items  []data.PlutusData
 	pairs  [][2]data.PlutusData
 	single data.PlutusData
 	next   int
-	// lazy walks the children of a container built over a list made by
-	// mkCons without building its contiguous elements.
-	lazy lazyDataCursor
+	// lazy is set for a container built over a list made by mkCons, whose
+	// children are walked without building its contiguous elements.
+	lazy bool
 }
 
+// lazyCursorsInline is the number of lazy containers a walk can be inside of
+// before its cursor stack moves to the heap.
+const lazyCursorsInline = 2
+
+// plutusDataWalker owns the cursors of the lazy containers it is inside of, as
+// a stack: the first lazyCursorsInline live in cursorBuf, so a walk of shallow
+// lazy data does not allocate, and the rest in spill.
 type plutusDataWalker struct {
-	nextNode data.PlutusData
-	hasNext  bool
+	nextNode  data.PlutusData
+	hasNext   bool
+	cursorLen int
+	cursorBuf [lazyCursorsInline]lazyDataCursor
+	spill     []lazyDataCursor
+}
+
+func (w *plutusDataWalker) cursor(i int) *lazyDataCursor {
+	if i < lazyCursorsInline {
+		return &w.cursorBuf[i]
+	}
+	return &w.spill[i-lazyCursorsInline]
+}
+
+func (w *plutusDataWalker) popCursor() {
+	w.cursorLen--
+	if w.cursorLen >= lazyCursorsInline {
+		w.spill = w.spill[:w.cursorLen-lazyCursorsInline]
+	}
 }
 
 func newPlutusDataWalker(root data.PlutusData) plutusDataWalker {
@@ -454,14 +482,14 @@ func newPlutusDataWalker(root data.PlutusData) plutusDataWalker {
 
 // openDataFrame returns the frame for walking node's children, and false
 // when node has none.
-func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
+func (w *plutusDataWalker) openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 	switch v := node.(type) {
 	case *data.Constr:
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
 		if cursor, ok := newLazyDataCursor(v); ok {
-			return dataWalkFrame{lazy: cursor}, true
+			return w.pushCursor(cursor), true
 		}
 		items := v.Fields()
 		return dataWalkFrame{items: items}, len(items) > 0
@@ -470,7 +498,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 			return dataWalkFrame{}, false
 		}
 		if cursor, ok := newLazyDataCursor(v); ok {
-			return dataWalkFrame{lazy: cursor}, true
+			return w.pushCursor(cursor), true
 		}
 		items := v.Items()
 		return dataWalkFrame{items: items}, len(items) > 0
@@ -479,7 +507,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 			return dataWalkFrame{}, false
 		}
 		if cursor, ok := newLazyDataCursor(v); ok {
-			return dataWalkFrame{lazy: cursor}, true
+			return w.pushCursor(cursor), true
 		}
 		pairs := v.Pairs()
 		return dataWalkFrame{pairs: pairs}, len(pairs) > 0
@@ -504,9 +532,21 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 	return dataWalkFrame{}, false
 }
 
-func nextDataChild(frame *dataWalkFrame) (data.PlutusData, bool) {
-	if frame.lazy.kind != 0 {
-		return frame.lazy.next()
+// pushCursor adds cursor to the walker's stack and returns the frame for it.
+func (w *plutusDataWalker) pushCursor(cursor lazyDataCursor) dataWalkFrame {
+	i := w.cursorLen
+	if i < lazyCursorsInline {
+		w.cursorBuf[i] = cursor
+	} else {
+		w.spill = append(w.spill, cursor)
+	}
+	w.cursorLen++
+	return dataWalkFrame{lazy: true, next: i}
+}
+
+func (w *plutusDataWalker) nextDataChild(frame *dataWalkFrame) (data.PlutusData, bool) {
+	if frame.lazy {
+		return w.cursor(frame.next).next()
 	}
 	if frame.next < len(frame.items) {
 		child := frame.items[frame.next]
@@ -533,18 +573,24 @@ func (w *plutusDataWalker) next(
 		return nil, stack, false
 	}
 	node := w.nextNode
-	if frame, ok := openDataFrame(node); ok {
-		if child, ok := nextDataChild(&frame); ok {
+	if frame, ok := w.openDataFrame(node); ok {
+		if child, ok := w.nextDataChild(&frame); ok {
 			stack = append(stack, frame)
 			w.nextNode = child
 			return node, stack, true
 		}
+		if frame.lazy {
+			w.popCursor()
+		}
 	}
 	for len(stack) > 0 {
 		top := &stack[len(stack)-1]
-		if child, ok := nextDataChild(top); ok {
+		if child, ok := w.nextDataChild(top); ok {
 			w.nextNode = child
 			return node, stack, true
+		}
+		if top.lazy {
+			w.popCursor()
 		}
 		stack = stack[:len(stack)-1]
 	}

@@ -278,14 +278,18 @@ func (it *cellIter[E]) next() (E, bool) {
 
 // lazyDataCursor yields the children of a data container built over a list
 // made by mkCons in order (a map's pairs as key, value), without building
-// the container's contiguous elements. It lives in the walk frame so each
-// container does not need a separate heap allocation.
+// the container's contiguous elements. The walker holds it in its own stack
+// so each container does not need a separate heap allocation.
+//
+// A pair's value waits in pending, which hasPending marks: a nil value is
+// still a child, which sizing must reject.
 type lazyDataCursor struct {
-	items   cellIter[data.PlutusData]
-	pairs   cellIter[[2]data.PlutusData]
-	consts  cellIter[syn.IConstant]
-	pending data.PlutusData
-	kind    uint8
+	items      cellIter[data.PlutusData]
+	pairs      cellIter[[2]data.PlutusData]
+	consts     cellIter[syn.IConstant]
+	pending    data.PlutusData
+	kind       uint8
+	hasPending bool
 }
 
 const (
@@ -321,24 +325,24 @@ func (c *lazyDataCursor) next() (data.PlutusData, bool) {
 }
 
 func (c *lazyDataCursor) nextPair() (data.PlutusData, bool) {
-	if c.pending != nil {
+	if c.hasPending {
 		pd := c.pending
-		c.pending = nil
+		c.pending, c.hasPending = nil, false
 		return pd, true
 	}
 	pair, ok := c.pairs.next()
 	if !ok {
 		return nil, false
 	}
-	c.pending = pair[1]
+	c.pending, c.hasPending = pair[1], true
 	return pair[0], true
 }
 
 // nextConst walks a constant list of data, or of data pairs.
 func (c *lazyDataCursor) nextConst() (data.PlutusData, bool) {
-	if c.pending != nil {
+	if c.hasPending {
 		pd := c.pending
-		c.pending = nil
+		c.pending, c.hasPending = nil, false
 		return pd, true
 	}
 	item, ok := c.consts.next()
@@ -354,7 +358,7 @@ func (c *lazyDataCursor) nextConst() (data.PlutusData, bool) {
 		if first == nil || second == nil {
 			return nil, false
 		}
-		c.pending = second.Inner
+		c.pending, c.hasPending = second.Inner, true
 		return first.Inner, true
 	}
 	return nil, false
