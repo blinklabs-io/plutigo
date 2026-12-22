@@ -278,45 +278,55 @@ func (it *cellIter[E]) next() (E, bool) {
 
 // lazyDataCursor yields the children of a data container built over a list
 // made by mkCons in order (a map's pairs as key, value), without building
-// the container's contiguous elements, so walks that size data stay
-// proportional to the nodes they visit. Each kind of list has its own small
-// cursor, so a cursor costs one small allocation.
-type lazyDataCursor interface {
-	next() (data.PlutusData, bool)
+// the container's contiguous elements. It lives in the walk frame so each
+// container does not need a separate heap allocation.
+type lazyDataCursor struct {
+	items   cellIter[data.PlutusData]
+	pairs   cellIter[[2]data.PlutusData]
+	consts  cellIter[syn.IConstant]
+	pending data.PlutusData
+	kind    uint8
 }
 
-func newLazyDataCursor(pd data.PlutusData) lazyDataCursor {
+const (
+	lazyCursorItems uint8 = iota + 1
+	lazyCursorPairs
+	lazyCursorConsts
+)
+
+func newLazyDataCursor(pd data.PlutusData) (lazyDataCursor, bool) {
 	switch s := lazydata.Hooks.SourceOf(pd).(type) {
 	case dataCellList:
-		return &itemsCursor{it: cellIter[data.PlutusData]{cell: s.dataCell()}}
+		return lazyDataCursor{kind: lazyCursorItems, items: cellIter[data.PlutusData]{cell: s.dataCell()}}, true
 	case pairCellList:
-		return &pairsCursor{it: cellIter[[2]data.PlutusData]{cell: s.pairCell()}}
+		return lazyDataCursor{kind: lazyCursorPairs, pairs: cellIter[[2]data.PlutusData]{cell: s.pairCell()}}, true
 	case *constCellSource[data.PlutusData]:
-		return &constsCursor{it: cellIter[syn.IConstant]{cell: s.cell}}
+		return lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}, true
 	case *constCellSource[[2]data.PlutusData]:
-		return &constsCursor{it: cellIter[syn.IConstant]{cell: s.cell}}
+		return lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}, true
 	}
-	return nil
+	return lazyDataCursor{}, false
 }
 
-type itemsCursor struct {
-	it cellIter[data.PlutusData]
+func (c *lazyDataCursor) next() (data.PlutusData, bool) {
+	switch c.kind {
+	case lazyCursorItems:
+		return c.items.next()
+	case lazyCursorPairs:
+		return c.nextPair()
+	case lazyCursorConsts:
+		return c.nextConst()
+	}
+	return nil, false
 }
 
-func (c *itemsCursor) next() (data.PlutusData, bool) { return c.it.next() }
-
-type pairsCursor struct {
-	it      cellIter[[2]data.PlutusData]
-	pending data.PlutusData
-}
-
-func (c *pairsCursor) next() (data.PlutusData, bool) {
+func (c *lazyDataCursor) nextPair() (data.PlutusData, bool) {
 	if c.pending != nil {
 		pd := c.pending
 		c.pending = nil
 		return pd, true
 	}
-	pair, ok := c.it.next()
+	pair, ok := c.pairs.next()
 	if !ok {
 		return nil, false
 	}
@@ -324,19 +334,14 @@ func (c *pairsCursor) next() (data.PlutusData, bool) {
 	return pair[0], true
 }
 
-// constsCursor walks a constant list of data, or of data pairs.
-type constsCursor struct {
-	it      cellIter[syn.IConstant]
-	pending data.PlutusData
-}
-
-func (c *constsCursor) next() (data.PlutusData, bool) {
+// nextConst walks a constant list of data, or of data pairs.
+func (c *lazyDataCursor) nextConst() (data.PlutusData, bool) {
 	if c.pending != nil {
 		pd := c.pending
 		c.pending = nil
 		return pd, true
 	}
-	item, ok := c.it.next()
+	item, ok := c.consts.next()
 	if !ok {
 		return nil, false
 	}

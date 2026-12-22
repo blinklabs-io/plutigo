@@ -74,6 +74,60 @@ func TestLazyDataUnwrapsToTheSameList(t *testing.T) {
 	}
 }
 
+func TestLazyDataSizingDoesNotAllocateCursors(t *testing.T) {
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	two := data.PlutusData(data.NewInteger(big.NewInt(2)))
+	items := newDataListAlloc[syn.DeBruijn]()
+	consOntoSlice(&items.c, one, []data.PlutusData{two})
+	pairs := newDataMapAlloc[syn.DeBruijn]()
+	consOntoSlice(&pairs.c, [2]data.PlutusData{one, two}, nil)
+	itemSrc, err := lazyDataItems[syn.DeBruijn](&items.v, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairSrc, err := lazyDataPairs[syn.DeBruijn](&pairs.v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pd := range map[string]data.PlutusData{
+		"list":   newLazyList(itemSrc),
+		"constr": newLazyConstr(big.NewInt(0), itemSrc),
+		"map":    newLazyMap(pairSrc),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := dataExMemChecked(pd, nil); err != nil {
+				t.Fatal(err)
+			}
+			allocs := testing.AllocsPerRun(100, func() {
+				if _, err := dataExMemChecked(pd, nil); err != nil {
+					t.Fatal(err)
+				}
+			})
+			if allocs != 0 {
+				t.Fatalf("lazy data sizing allocated %v times, want 0", allocs)
+			}
+		})
+	}
+}
+
+func BenchmarkLazyDataSizing(b *testing.B) {
+	one := data.PlutusData(data.NewInteger(big.NewInt(1)))
+	items := newDataListAlloc[syn.DeBruijn]()
+	consOntoSlice(&items.c, one, []data.PlutusData{one})
+	src, err := lazyDataItems[syn.DeBruijn](&items.v, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	pd := newLazyList(src)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := dataExMemChecked(pd, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // TestConsLengthRejectsOverflow checks that a cell length that does not fit
 // its int32 is refused rather than wrapped.
 func TestConsLengthRejectsOverflow(t *testing.T) {

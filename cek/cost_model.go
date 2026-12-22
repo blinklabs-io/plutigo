@@ -460,7 +460,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor := newLazyDataCursor(v); cursor != nil {
+		if cursor, ok := newLazyDataCursor(v); ok {
 			return dataWalkFrame{lazy: cursor}, true
 		}
 		items := v.Fields()
@@ -469,7 +469,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor := newLazyDataCursor(v); cursor != nil {
+		if cursor, ok := newLazyDataCursor(v); ok {
 			return dataWalkFrame{lazy: cursor}, true
 		}
 		items := v.Items()
@@ -478,7 +478,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor := newLazyDataCursor(v); cursor != nil {
+		if cursor, ok := newLazyDataCursor(v); ok {
 			return dataWalkFrame{lazy: cursor}, true
 		}
 		pairs := v.Pairs()
@@ -505,7 +505,7 @@ func openDataFrame(node data.PlutusData) (dataWalkFrame, bool) {
 }
 
 func nextDataChild(frame *dataWalkFrame) (data.PlutusData, bool) {
-	if frame.lazy != nil {
+	if frame.lazy.kind != 0 {
 		return frame.lazy.next()
 	}
 	if frame.next < len(frame.items) {
