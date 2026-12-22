@@ -298,18 +298,18 @@ const (
 	lazyCursorConsts
 )
 
-func newLazyDataCursor(pd data.PlutusData) (lazyDataCursor, bool) {
-	switch s := lazydata.Hooks.SourceOf(pd).(type) {
+func (w *plutusDataWalker) openLazyDataFrame(source any) (dataWalkFrame, bool) {
+	switch s := source.(type) {
 	case dataCellList:
-		return lazyDataCursor{kind: lazyCursorItems, items: cellIter[data.PlutusData]{cell: s.dataCell()}}, true
+		return w.pushCursor(lazyDataCursor{kind: lazyCursorItems, items: cellIter[data.PlutusData]{cell: s.dataCell()}}), true
 	case pairCellList:
-		return lazyDataCursor{kind: lazyCursorPairs, pairs: cellIter[[2]data.PlutusData]{cell: s.pairCell()}}, true
+		return w.pushCursor(lazyDataCursor{kind: lazyCursorPairs, pairs: cellIter[[2]data.PlutusData]{cell: s.pairCell()}}), true
 	case *constCellSource[data.PlutusData]:
-		return lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}, true
+		return w.pushCursor(lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}), true
 	case *constCellSource[[2]data.PlutusData]:
-		return lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}, true
+		return w.pushCursor(lazyDataCursor{kind: lazyCursorConsts, consts: cellIter[syn.IConstant]{cell: s.cell}}), true
 	}
-	return lazyDataCursor{}, false
+	return dataWalkFrame{}, false
 }
 
 func (c *lazyDataCursor) next() (data.PlutusData, bool) {

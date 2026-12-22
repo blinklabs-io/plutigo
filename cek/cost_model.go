@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blinklabs-io/plutigo/data"
+	"github.com/blinklabs-io/plutigo/internal/lazydata"
 	"github.com/blinklabs-io/plutigo/lang"
 	"github.com/blinklabs-io/plutigo/syn"
 	bls "github.com/consensys/gnark-crypto/ecc/bls12-381"
@@ -488,8 +489,10 @@ func (w *plutusDataWalker) openDataFrame(node data.PlutusData) (dataWalkFrame, b
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor, ok := newLazyDataCursor(v); ok {
-			return w.pushCursor(cursor), true
+		if source := lazydata.Hooks.SourceOf(v); source != nil {
+			if frame, ok := w.openLazyDataFrame(source); ok {
+				return frame, true
+			}
 		}
 		items := v.Fields()
 		return dataWalkFrame{items: items}, len(items) > 0
@@ -497,8 +500,10 @@ func (w *plutusDataWalker) openDataFrame(node data.PlutusData) (dataWalkFrame, b
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor, ok := newLazyDataCursor(v); ok {
-			return w.pushCursor(cursor), true
+		if source := lazydata.Hooks.SourceOf(v); source != nil {
+			if frame, ok := w.openLazyDataFrame(source); ok {
+				return frame, true
+			}
 		}
 		items := v.Items()
 		return dataWalkFrame{items: items}, len(items) > 0
@@ -506,8 +511,10 @@ func (w *plutusDataWalker) openDataFrame(node data.PlutusData) (dataWalkFrame, b
 		if v == nil {
 			return dataWalkFrame{}, false
 		}
-		if cursor, ok := newLazyDataCursor(v); ok {
-			return w.pushCursor(cursor), true
+		if source := lazydata.Hooks.SourceOf(v); source != nil {
+			if frame, ok := w.openLazyDataFrame(source); ok {
+				return frame, true
+			}
 		}
 		pairs := v.Pairs()
 		return dataWalkFrame{pairs: pairs}, len(pairs) > 0
