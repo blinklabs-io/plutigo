@@ -549,6 +549,9 @@ func (m *Machine[T]) applyEvaluateStack(
 	case *Lambda[T]:
 		return f.AST.Body, m.extendEnv(f.Env, arg), nil, false, nil
 	case *Builtin[T]:
+		if m.largeSeen {
+			arg = forceDeferredArgument[T](f.Func, arg)
+		}
 		// Cache the per-builtin force/arity table lookups so we don't repeat
 		// them for each branch below.
 		forceCount := uint(f.forceCount)
@@ -677,6 +680,9 @@ func (m *Machine[T]) caseEvaluateStack(
 		return nil, nil, nil, false, internalError(
 			"stack case evaluated nil value",
 		)
+	}
+	if m.largeSeen {
+		value = forceDeferred[T](value)
 	}
 	if err := m.checkCaseOnBuiltin(value); err != nil {
 		return nil, nil, nil, false, err
