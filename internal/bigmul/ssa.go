@@ -131,12 +131,41 @@ func rotate(dst, src []uint64, s int) {
 	} else {
 		sr := 64 - r
 		sq := nw - q - 1
-		for i := range q {
+		// Four words per iteration: the borrow stays in the flags across
+		// the four subtractions, where a one-word loop saves and restores
+		// it around every word.
+		i := 0
+		for ; i+4 <= q; i += 4 {
+			w := src[sq+i : sq+i+5 : sq+i+5]
+			b0 := w[0]>>sr | w[1]<<r
+			b1 := w[1]>>sr | w[2]<<r
+			b2 := w[2]>>sr | w[3]<<r
+			b3 := w[3]>>sr | w[4]<<r
+			d := dst[i : i+4 : i+4]
+			d[0], borrow = bits.Sub64(0, b0, borrow)
+			d[1], borrow = bits.Sub64(0, b1, borrow)
+			d[2], borrow = bits.Sub64(0, b2, borrow)
+			d[3], borrow = bits.Sub64(0, b3, borrow)
+		}
+		for ; i < q; i++ {
 			b := src[sq+i]>>sr | src[sq+i+1]<<r
 			dst[i], borrow = bits.Sub64(0, b, borrow)
 		}
 		dst[q], borrow = bits.Sub64(src[0]<<r, src[nw-1]>>sr, borrow)
-		for i := q + 1; i < nw; i++ {
+		i = q + 1
+		for ; i+4 <= nw; i += 4 {
+			w := src[i-q-1 : i-q+4 : i-q+4]
+			a0 := w[1]<<r | w[0]>>sr
+			a1 := w[2]<<r | w[1]>>sr
+			a2 := w[3]<<r | w[2]>>sr
+			a3 := w[4]<<r | w[3]>>sr
+			d := dst[i : i+4 : i+4]
+			d[0], borrow = bits.Sub64(a0, 0, borrow)
+			d[1], borrow = bits.Sub64(a1, 0, borrow)
+			d[2], borrow = bits.Sub64(a2, 0, borrow)
+			d[3], borrow = bits.Sub64(a3, 0, borrow)
+		}
+		for ; i < nw; i++ {
 			a := src[i-q]<<r | src[i-q-1]>>sr
 			dst[i], borrow = bits.Sub64(a, 0, borrow)
 		}
@@ -170,7 +199,27 @@ func addSubTo(sum, diff, a, b []uint64) {
 	a, b = a[:nw], b[:nw]
 	sum, diff = sum[:nw+1], diff[:nw+1]
 	var carry, borrow uint64
-	for i := range nw {
+	// Four words per iteration, as in rotate. Every input word is read
+	// before any output word is written, so sum and diff may alias a or b.
+	i := 0
+	for ; i+4 <= nw; i += 4 {
+		a4, b4 := a[i:i+4:i+4], b[i:i+4:i+4]
+		x0, x1, x2, x3 := a4[0], a4[1], a4[2], a4[3]
+		y0, y1, y2, y3 := b4[0], b4[1], b4[2], b4[3]
+		var s0, s1, s2, s3, d0, d1, d2, d3 uint64
+		s0, carry = bits.Add64(x0, y0, carry)
+		s1, carry = bits.Add64(x1, y1, carry)
+		s2, carry = bits.Add64(x2, y2, carry)
+		s3, carry = bits.Add64(x3, y3, carry)
+		d0, borrow = bits.Sub64(x0, y0, borrow)
+		d1, borrow = bits.Sub64(x1, y1, borrow)
+		d2, borrow = bits.Sub64(x2, y2, borrow)
+		d3, borrow = bits.Sub64(x3, y3, borrow)
+		s4, d4 := sum[i:i+4:i+4], diff[i:i+4:i+4]
+		s4[0], s4[1], s4[2], s4[3] = s0, s1, s2, s3
+		d4[0], d4[1], d4[2], d4[3] = d0, d1, d2, d3
+	}
+	for ; i < nw; i++ {
 		x, y := a[i], b[i]
 		var s, d uint64
 		s, carry = bits.Add64(x, y, carry)
