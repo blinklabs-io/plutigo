@@ -16,6 +16,7 @@ package cek
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"math/bits"
 	"sync"
@@ -51,6 +52,11 @@ const (
 	// deferred product keeps alive until it is forced. Past it the product
 	// is computed.
 	deferMaxHeldWords = 1 << 18
+	// deferMaxBits bounds the bit length of an operand of a deferred
+	// product, so that the sum of two operands' lengths cannot overflow.
+	// A budget that can pay for an integer this long cannot be represented,
+	// so the bound only keeps the arithmetic exact.
+	deferMaxBits = math.MaxInt / 4
 	// approxBits is the width of the leading digits tracked for the
 	// bit length of a product.
 	approxBits = 128
@@ -223,6 +229,11 @@ func newDeferredProduct(a, b integerOperand) *deferredInteger {
 	}
 	if a.def == nil && b.def == nil &&
 		(a.bitLen() < deferMinBits || b.bitLen() < deferMinBits) {
+		return nil
+	}
+	// The product's bit length and the exponent of its bounds are at most
+	// the sum of the operands' bit lengths, which must fit in an int.
+	if a.bitLen() > deferMaxBits || b.bitLen() > deferMaxBits {
 		return nil
 	}
 	depth := max(a.depth(), b.depth()) + 1

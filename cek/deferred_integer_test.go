@@ -16,6 +16,7 @@ package cek
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	mrand "math/rand"
 	"sync"
@@ -274,6 +275,27 @@ func TestDeferredProductBounds(t *testing.T) {
 	fitToo := new(big.Int).Set(fit)
 	if got := newDeferredProduct(integerOperand{value: fit}, integerOperand{value: fitToo}); got == nil {
 		t.Fatal("product holding exactly the budget was computed")
+	}
+}
+
+// TestDeferredProductLengthDoesNotOverflow squares a deferred product until it
+// is declined. Each square doubles the bit length, so without a bound the
+// length overflows int long before the chain reaches its depth limit. Every
+// product that is deferred must have the length an exact square has.
+func TestDeferredProductLengthDoesNotOverflow(t *testing.T) {
+	t.Parallel()
+	acc := integerOperand{value: new(big.Int).Lsh(big.NewInt(1), deferMinBits-1)}
+	for i := range deferMaxDepth {
+		d := newDeferredProduct(acc, acc)
+		if d == nil {
+			return
+		}
+		want := 2*acc.bitLen() - 1
+		if acc.bitLen() > math.MaxInt/2 || d.bitLen != want || d.exMem != integerWords(want) {
+			t.Fatalf("square %d of %d bits: bit length %d, exMem %d",
+				i, acc.bitLen(), d.bitLen, d.exMem)
+		}
+		acc = integerOperand{def: d}
 	}
 }
 
