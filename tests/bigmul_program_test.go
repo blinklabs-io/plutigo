@@ -73,9 +73,9 @@ func TestBigMulProgramBudget(t *testing.T) {
 }
 
 // BenchmarkBigMulProgram evaluates the program as a node does, on a machine
-// reused across runs. Each iteration takes 50 evaluations and reports the mean
-// of the fastest 30 as cpu_us; the reported figure is the smallest over the
-// iterations. Run it as
+// reused across runs. Each iteration times 50 evaluations on the wall clock
+// and reports the mean of the fastest 30 as wall_us; the reported figure is the
+// smallest over the iterations. Run it as
 //
 //	go test ./tests -run '^$' -bench BigMulProgram -benchtime 5x
 func BenchmarkBigMulProgram(b *testing.B) {
@@ -100,5 +100,5 @@ func BenchmarkBigMulProgram(b *testing.B) {
 		}
 		lowest = min(lowest, float64(total.Nanoseconds())/1000/best)
 	}
-	b.ReportMetric(lowest, "cpu_us")
+	b.ReportMetric(lowest, "wall_us")
 }
