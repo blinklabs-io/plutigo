@@ -330,6 +330,11 @@ evalValue:
 			if err := steps.spend(m); err != nil {
 				return nil, err
 			}
+			if steps.ctx != nil {
+				// Discharge can compute a deferred product, so it
+				// polls the context the step batches poll.
+				return m.finishValueContext(steps.ctx, true, currentValue)
+			}
 			return m.finishValue(currentValue)
 		}
 		frameIdx := len(m.frameStack) - 1
