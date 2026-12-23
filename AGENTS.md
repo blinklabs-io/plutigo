@@ -50,6 +50,7 @@ The CEK machine that executes UPLC programs.
 | `cost_model_builtins.go` | Per-builtin cost functions |
 | `env.go` | Environment (variable bindings) |
 | `value.go` | Runtime value types |
+| `deferred_integer.go` | Large `multiplyInteger` products left uncomputed until their digits are read |
 
 **Standard text evaluation flow:**
 ```go

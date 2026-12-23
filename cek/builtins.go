@@ -337,12 +337,12 @@ func (m *Machine[T]) evalBinaryIntegerBuiltin(
 
 	arg1, err := unwrapIntegerInfo[T](leftVal)
 	if err != nil {
-		return nil, true, err
+		return m.evalDeferredIntegerBuiltin(fn, leftVal, rightVal, err)
 	}
 
 	arg2, err := unwrapIntegerInfo[T](rightVal)
 	if err != nil {
-		return nil, true, err
+		return m.evalDeferredIntegerBuiltin(fn, leftVal, rightVal, err)
 	}
 
 	if err := m.CostTwoExMem(&fn, arg1.exMem, arg2.exMem); err != nil {
@@ -382,6 +382,16 @@ func (m *Machine[T]) evalBinaryIntegerBuiltin(
 		if arg1.isInt64 && arg2.isInt64 {
 			if result, ok := mulInt64Exact(arg1.int64Val, arg2.int64Val); ok {
 				return m.int64Constant(result), true, nil
+			}
+		}
+
+		if arg1.value.BitLen() >= deferMinBits &&
+			arg2.value.BitLen() >= deferMinBits {
+			if deferred := m.deferProduct(
+				integerOperand{value: arg1.value},
+				integerOperand{value: arg2.value},
+			); deferred != nil {
+				return deferred, true, nil
 			}
 		}
 
@@ -1124,7 +1134,8 @@ func multiplyInteger[T syn.Eval](
 		m.argHolder[0],
 		m.argHolder[1],
 	)
-	return value, err
+	// The caller of a builtin function receives the product itself.
+	return forceDeferred[T](value), err
 }
 
 func divideInteger[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {

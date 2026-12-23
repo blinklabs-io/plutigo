@@ -148,6 +148,19 @@ func checkBoundedArg[T syn.Eval](
 	if (bounds.integers|bounds.byteStrings)&bit == 0 {
 		return nil
 	}
+	if d, ok := value.(*deferredInteger); ok {
+		if c := d.result.Load(); c != nil {
+			return checkBoundedArg[T](fn, bounds, pos, c)
+		}
+		if bounds.integers&bit != 0 && !d.inSignedBitRange(boundedIntegerBits) {
+			return &BuiltinError{
+				Code:    ErrCodeOverflow,
+				Builtin: fn.String(),
+				Message: "Integer out of bounds",
+			}
+		}
+		return nil
+	}
 	c, ok := value.(*Constant)
 	if !ok || c == nil {
 		return nil

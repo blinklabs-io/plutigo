@@ -728,7 +728,11 @@ func isLargeIntegerValue[T syn.Eval](v Value[T]) bool {
 		return b != nil && b.holdsLarge
 	}
 	c, ok := v.(*Constant)
-	if !ok || c == nil {
+	if !ok {
+		_, deferred := v.(*deferredInteger)
+		return deferred
+	}
+	if c == nil {
 		return false
 	}
 	i, ok := c.Constant.(*syn.Integer)
@@ -2917,7 +2921,7 @@ func dischargeValueDepth[T syn.Eval](
 	if depth > maxDischargeDepth {
 		return nil, dischargeDepthLimitError()
 	}
-	value = flattenLazyList[T](value)
+	value = forceDeferred[T](flattenLazyList[T](value))
 	// Pair constants are charged by their recursive materializer below.
 	if _, isPair := value.(*pairValue[T]); !isPair {
 		if err := budget.consume(1); err != nil {
