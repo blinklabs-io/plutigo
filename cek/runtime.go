@@ -260,6 +260,9 @@ func (m *Machine[T]) evalBuiltinApp(b *Builtin[T]) (Value[T], error) {
 	if err := m.checkBoundedBuiltinArgs(b); err != nil {
 		return nil, err
 	}
+	if m.largeSeen && !evaluatesDeferredIntegers(b.Func) {
+		forceBuiltinArgs(b.Args)
+	}
 	if m.metrics != nil {
 		before := m.ExBudget
 		value, err := fn(m, b)
@@ -1027,6 +1030,8 @@ func unwrapInteger[T syn.Eval](value Value[T]) (*big.Int, error) {
 		default:
 			return nil, &TypeError{Code: ErrCodeTypeMismatch, Expected: "Integer", Got: fmt.Sprintf("%T", v.Constant), Message: "type mismatch"}
 		}
+	case *deferredInteger:
+		return unwrapInteger[T](v.force())
 	default:
 		return nil, &TypeError{Code: ErrCodeTypeMismatch, Expected: "Constant Integer", Got: fmt.Sprintf("%T", value), Message: "type mismatch"}
 	}

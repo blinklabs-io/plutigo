@@ -336,6 +336,8 @@ func materializeConstantValueShared[T syn.Eval](
 	switch v := value.(type) {
 	case *Constant:
 		return v.Constant, true, nil
+	case *deferredInteger:
+		return v.force().Constant, true, nil
 	case *dataValue[T]:
 		return &syn.Data{Inner: v.item}, true, nil
 	case *dataListValue[T]:
