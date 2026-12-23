@@ -1519,14 +1519,7 @@ func sha2256[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 	}
 
 	res := sha256.Sum256(arg1)
-
-	con := &syn.ByteString{
-		Inner: res[:],
-	}
-
-	value := &Constant{con}
-
-	return value, nil
+	return m.allocConstant(m.allocByteStringConstant(res[:])), nil
 }
 
 func sha3256[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
@@ -1543,14 +1536,7 @@ func sha3256[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 	}
 
 	res := sha3.Sum256(arg1)
-
-	con := &syn.ByteString{
-		Inner: res[:],
-	}
-
-	value := &Constant{con}
-
-	return value, nil
+	return m.allocConstant(m.allocByteStringConstant(res[:])), nil
 }
 
 func blake2B256[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
@@ -1567,14 +1553,7 @@ func blake2B256[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 	}
 
 	res := m.blake2b256(arg1)
-
-	con := &syn.ByteString{
-		Inner: res[:],
-	}
-
-	value := &Constant{con}
-
-	return value, nil
+	return m.allocConstant(m.allocByteStringConstant(res[:])), nil
 }
 
 // ============================================================================
