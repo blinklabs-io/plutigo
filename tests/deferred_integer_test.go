@@ -44,25 +44,43 @@ type deferralOutcome struct {
 	mem    int64
 }
 
-func (o deferralOutcome) String() string {
-	return fmt.Sprintf("result=%s err=%q cpu=%d mem=%d", o.result, o.err, o.cpu, o.mem)
+func (o deferralOutcome) summary() string {
+	return fmt.Sprintf(
+		"result=%d bytes err=%q cpu=%d mem=%d",
+		len(o.result), o.err, o.cpu, o.mem,
+	)
 }
 
-// describeResult renders a result in a form that is cheap to compare for the
-// large integers these programs produce.
+// describeResult renders a result completely: every digit of every integer,
+// and every lambda body and constructor field. Two results are the same term
+// exactly when their renderings are equal. A result that cannot be rendered
+// within the limits panics rather than comparing equal to another one that
+// cannot.
 func describeResult(term syn.Term[syn.DeBruijn]) string {
-	c, ok := term.(*syn.Constant)
-	if !ok {
-		return fmt.Sprintf("%T", term)
+	out, err := syn.PrettyTermWithLimits[syn.DeBruijn](term, syn.PrettyLimits{
+		MaxDepth:       1 << 20,
+		MaxOutputBytes: 1 << 30,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("render result: %v", err))
 	}
-	switch v := c.Con.(type) {
-	case *syn.Integer:
-		return fmt.Sprintf("integer %d bits sign %d low %x hash %s",
-			v.Inner.BitLen(), v.Inner.Sign(), new(big.Int).And(new(big.Int).Abs(v.Inner), big.NewInt(0xffffffff)),
-			new(big.Int).Rsh(new(big.Int).Abs(v.Inner), uint(max(0, v.Inner.BitLen()-64))).String())
-	default:
-		return syn.PrettyTerm[syn.DeBruijn](term)
+	return out
+}
+
+// describeMismatch locates the first difference between two renderings, so a
+// failure on a result of tens of thousands of digits stays readable.
+func describeMismatch(lazy, eager string) string {
+	at := 0
+	for at < len(lazy) && at < len(eager) && lazy[at] == eager[at] {
+		at++
 	}
+	excerpt := func(s string) string {
+		return s[min(at, len(s)):min(at+40, len(s))]
+	}
+	return fmt.Sprintf(
+		"results differ at byte %d (lazy %d bytes, eager %d bytes): lazy %q, eager %q",
+		at, len(lazy), len(eager), excerpt(lazy), excerpt(eager),
+	)
 }
 
 func runDeferralOutcome(
@@ -110,7 +128,10 @@ func requireSameOutcome(
 		got.cpu, got.mem, want.cpu, want.mem = 0, 0, 0, 0
 	}
 	if got != want {
-		t.Fatalf("%s:\n lazy:  %s\n eager: %s", name, got, want)
+		if got.result != want.result {
+			t.Fatalf("%s: %s", name, describeMismatch(got.result, want.result))
+		}
+		t.Fatalf("%s:\n lazy:  %s\n eager: %s", name, got.summary(), want.summary())
 	}
 }
 
@@ -213,7 +234,7 @@ func TestDeferredIntegerBigMulProgramMatchesEager(t *testing.T) {
 	budget := cek.ExBudget{Cpu: math.MaxInt64, Mem: math.MaxInt64}
 	got := runDeferralOutcome(lang.LanguageVersionV2, 8, budget, program.Term, true)
 	if got.err != "" || got.cpu != bigMulBudget.Cpu || got.mem != bigMulBudget.Mem {
-		t.Fatalf("lazy: %s, want budget %v", got, bigMulBudget)
+		t.Fatalf("lazy: %s, want budget %v", got.summary(), bigMulBudget)
 	}
 }
 
@@ -446,5 +467,39 @@ func TestDeferredIntegerMatchesEagerOnRandomPrograms(t *testing.T) {
 				requireSameOutcome(t, fmt.Sprintf("program %d", i), config.version, config.proto, budget, term)
 			}
 		})
+	}
+}
+
+// TestDescribeResultIsComplete checks that results differing only where a
+// partial summary would not look are rendered differently: the middle digits
+// of an integer, a lambda body, and a constructor field.
+func TestDescribeResultIsComplete(t *testing.T) {
+	t.Parallel()
+	integer := func(v *big.Int) syn.Term[syn.DeBruijn] {
+		i := &syn.Integer{}
+		i.SetInner(v)
+		return &syn.Constant{Con: i}
+	}
+	a := new(big.Int).Lsh(big.NewInt(1), 8999)
+	a1 := new(big.Int).Add(a, big.NewInt(1))
+	square := new(big.Int).Mul(a, a)
+	nearSquare := new(big.Int).Mul(a1, a)
+	if square.BitLen() != nearSquare.BitLen() {
+		t.Fatal("fixture products must have the same bit length")
+	}
+	if describeResult(integer(square)) == describeResult(integer(nearSquare)) {
+		t.Fatal("integers differing in the middle digits render the same")
+	}
+	lambda := func(body syn.Term[syn.DeBruijn]) syn.Term[syn.DeBruijn] {
+		return &syn.Lambda[syn.DeBruijn]{Body: body}
+	}
+	if describeResult(lambda(integer(big.NewInt(1)))) == describeResult(lambda(integer(big.NewInt(2)))) {
+		t.Fatal("lambdas with different bodies render the same")
+	}
+	constr := func(field syn.Term[syn.DeBruijn]) syn.Term[syn.DeBruijn] {
+		return &syn.Constr[syn.DeBruijn]{Tag: 0, Fields: []syn.Term[syn.DeBruijn]{field}}
+	}
+	if describeResult(constr(integer(big.NewInt(1)))) == describeResult(constr(integer(big.NewInt(2)))) {
+		t.Fatal("constructors with different fields render the same")
 	}
 }
