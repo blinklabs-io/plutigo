@@ -209,11 +209,12 @@ type copyFrame struct {
 // copyData returns a deep copy of pd: the Clone semantics, or with
 // normalize set the Normalize semantics.
 func copyData(pd PlutusData, normalize bool) PlutusData {
-	root, frame := copyShallow(pd, normalize)
-	if frame == nil {
+	var frame copyFrame
+	root, hasFrame := copyShallow(pd, normalize, &frame)
+	if !hasFrame {
 		return root
 	}
-	stack := []copyFrame{*frame}
+	stack := []copyFrame{frame}
 	for len(stack) > 0 {
 		top := &stack[len(stack)-1]
 		slot := top.src.next
@@ -222,7 +223,8 @@ func copyData(pd PlutusData, normalize bool) PlutusData {
 			stack = stack[:len(stack)-1]
 			continue
 		}
-		copied, childFrame := copyShallow(child, normalize)
+		var childFrame copyFrame
+		copied, hasChildFrame := copyShallow(child, normalize, &childFrame)
 		if top.dstItems != nil {
 			top.dstItems[slot] = copied
 		} else {
@@ -231,8 +233,8 @@ func copyData(pd PlutusData, normalize bool) PlutusData {
 		if top.src.done() {
 			stack = stack[:len(stack)-1]
 		}
-		if childFrame != nil {
-			stack = append(stack, *childFrame)
+		if hasChildFrame {
+			stack = append(stack, childFrame)
 		}
 	}
 	return root
@@ -240,63 +242,63 @@ func copyData(pd PlutusData, normalize bool) PlutusData {
 
 // copyShallow copies the node pd without its children. For a container with
 // children it returns the frame that copies them into the new node.
-func copyShallow(pd PlutusData, normalize bool) (PlutusData, *copyFrame) {
+func copyShallow(pd PlutusData, normalize bool, frame *copyFrame) (PlutusData, bool) {
 	switch v := pd.(type) {
 	case *Constr:
 		if v == nil {
-			return pd, nil
+			return pd, false
 		}
-		return copyConstr(v, normalize)
+		return copyConstr(v, normalize, frame)
 	case Constr:
-		return copyConstr(&v, normalize)
+		return copyConstr(&v, normalize, frame)
 	case *List:
 		if v == nil {
-			return pd, nil
+			return pd, false
 		}
-		return copyList(v, normalize)
+		return copyList(v, normalize, frame)
 	case List:
-		return copyList(&v, normalize)
+		return copyList(&v, normalize, frame)
 	case *Map:
 		if v == nil {
-			return pd, nil
+			return pd, false
 		}
-		return copyMap(v, normalize)
+		return copyMap(v, normalize, frame)
 	case Map:
-		return copyMap(&v, normalize)
+		return copyMap(&v, normalize, frame)
 	case *Value:
 		if v == nil {
-			return pd, nil
+			return pd, false
 		}
-		return copyValue(v, normalize)
+		return copyValue(v, normalize, frame)
 	case Value:
-		return copyValue(&v, normalize)
+		return copyValue(&v, normalize, frame)
 	case *Integer:
 		if v == nil || normalize {
-			return pd, nil
+			return pd, false
 		}
-		return v.Clone(), nil
+		return v.Clone(), false
 	case Integer:
 		if normalize {
-			return pd, nil
+			return pd, false
 		}
-		return v.Clone(), nil
+		return v.Clone(), false
 	case *ByteString:
 		if v == nil || normalize {
-			return pd, nil
+			return pd, false
 		}
-		return v.Clone(), nil
+		return v.Clone(), false
 	case ByteString:
 		if normalize {
-			return pd, nil
+			return pd, false
 		}
-		return v.Clone(), nil
+		return v.Clone(), false
 	default:
 		// nil, or a type outside this package: nothing to copy.
-		return pd, nil
+		return pd, false
 	}
 }
 
-func copyConstr(v *Constr, normalize bool) (PlutusData, *copyFrame) {
+func copyConstr(v *Constr, normalize bool, frame *copyFrame) (PlutusData, bool) {
 	fields := make([]PlutusData, v.NumFields())
 	out := &Constr{fields: fields}
 	if normalize {
@@ -313,41 +315,44 @@ func copyConstr(v *Constr, normalize bool) (PlutusData, *copyFrame) {
 		out.hdr = itemsHdr(v.hdr.useIndef())
 	}
 	if len(fields) == 0 {
-		return out, nil
+		return out, false
 	}
-	return out, &copyFrame{src: childFrame{items: v.Fields()}, dstItems: fields}
+	*frame = copyFrame{src: childFrame{items: v.Fields()}, dstItems: fields}
+	return out, true
 }
 
-func copyList(v *List, normalize bool) (PlutusData, *copyFrame) {
+func copyList(v *List, normalize bool, frame *copyFrame) (PlutusData, bool) {
 	items := make([]PlutusData, v.Len())
 	out := &List{items: items}
 	if !normalize {
 		out.hdr = itemsHdr(v.hdr.useIndef())
 	}
 	if len(items) == 0 {
-		return out, nil
+		return out, false
 	}
-	return out, &copyFrame{src: childFrame{items: v.Items()}, dstItems: items}
+	*frame = copyFrame{src: childFrame{items: v.Items()}, dstItems: items}
+	return out, true
 }
 
-func copyMap(v *Map, normalize bool) (*Map, *copyFrame) {
+func copyMap(v *Map, normalize bool, frame *copyFrame) (*Map, bool) {
 	pairs := make([][2]PlutusData, v.Len())
 	out := &Map{pairs: pairs}
 	if !normalize {
 		out.hdr = pairsHdr(v.hdr.useIndef())
 	}
 	if len(pairs) == 0 {
-		return out, nil
+		return out, false
 	}
-	return out, &copyFrame{src: childFrame{pairs: v.Pairs()}, dstPairs: pairs}
+	*frame = copyFrame{src: childFrame{pairs: v.Pairs()}, dstPairs: pairs}
+	return out, true
 }
 
-func copyValue(v *Value, normalize bool) (PlutusData, *copyFrame) {
+func copyValue(v *Value, normalize bool, frame *copyFrame) (PlutusData, bool) {
 	if v.Inner == nil {
-		return &Value{}, nil
+		return &Value{}, false
 	}
-	inner, frame := copyMap(v.Inner, normalize)
-	return &Value{Inner: inner}, frame
+	inner, hasFrame := copyMap(v.Inner, normalize, frame)
+	return &Value{Inner: inner}, hasFrame
 }
 
 // encodeFrame writes the children of one container, then its break byte
