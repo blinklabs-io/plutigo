@@ -31,6 +31,12 @@ import (
 type ProgramContext struct {
 	LedgerLanguage lang.LanguageVersion
 	ProtocolMajor  uint
+	// CIP0206Prototype is a prototype opt-in for CIP-0206: it admits
+	// verifyMlDsaSignature and verifySlhDsaSignature in PlutusV3 and PlutusV4
+	// programs at any protocol version. No Cardano ledger defines these
+	// builtins; enable it only on an experimental network whose every node
+	// does, and set cek.EvalContext.CIP0206Prototype to the same value.
+	CIP0206Prototype bool
 }
 
 var (
@@ -114,6 +120,7 @@ func constantSize(con IConstant) int {
 type contextChecks struct {
 	plutusVersion builtin.PlutusVersion
 	protocolMajor uint
+	cip0206       bool
 	// valueDataItems counts constant list and array items across the program,
 	// as the decoder does.
 	valueDataItems int
@@ -127,6 +134,7 @@ func newContextChecks(context ProgramContext) (contextChecks, error) {
 	return contextChecks{
 		plutusVersion: plutusVersion,
 		protocolMajor: context.ProtocolMajor,
+		cip0206:       context.CIP0206Prototype,
 	}, nil
 }
 
@@ -150,7 +158,8 @@ func (c *contextChecks) builtin(fn builtin.DefaultFunction) error {
 	if fn > builtin.MaxDefaultFunction {
 		return fmt.Errorf("builtin tag %d is invalid", fn)
 	}
-	if !fn.IsAvailableInWithProto(c.plutusVersion, c.protocolMajor) {
+	optedIn := c.cip0206 && fn.IsCIP0206PrototypeBuiltin(c.plutusVersion)
+	if !optedIn && !fn.IsAvailableInWithProto(c.plutusVersion, c.protocolMajor) {
 		return fmt.Errorf(
 			"builtin %s is not available in Plutus V%d at protocol version %d",
 			fn.String(),

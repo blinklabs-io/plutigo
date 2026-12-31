@@ -55,3 +55,59 @@ func TestPQBuiltinsRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+// The prototype opt-in admits the two builtins in V3 and V4 only, in both the
+// text and FLAT decoders, and admits no other unreleased builtin.
+func TestPQBuiltinsProgramContextOptIn(t *testing.T) {
+	t.Parallel()
+	for name, term := range map[string]string{
+		"verifyMlDsaSignature":  "(builtin verifyMlDsaSignature)",
+		"verifySlhDsaSignature": "(builtin verifySlhDsaSignature)",
+		"dropList":              "(force (builtin dropList))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			text := "(program 1.0.0 " + term + ")"
+			program, err := Parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dbProgram, err := NameToDeBruijn(program)
+			if err != nil {
+				t.Fatal(err)
+			}
+			flat, err := Encode[DeBruijn](dbProgram)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, language := range []struct {
+				version [3]uint32
+				proto   uint
+			}{
+				{[3]uint32{1, 0, 0}, 9},
+				{[3]uint32{1, 1, 0}, 9},
+				{[3]uint32{1, 2, 0}, 9},
+				{[3]uint32{1, 3, 0}, 12},
+			} {
+				// dropList is released to every language at protocol 11.
+				if name == "dropList" && language.proto >= 11 {
+					continue
+				}
+				programContext := ProgramContext{
+					LedgerLanguage:   language.version,
+					ProtocolMajor:    language.proto,
+					CIP0206Prototype: true,
+				}
+				want := name != "dropList" && language.version[1] >= 2
+				_, textErr := ParseWithContext(text, programContext)
+				_, flatErr := DecodeDeBruijnWithContext(flat, programContext)
+				if (textErr == nil) != want || (flatErr == nil) != want {
+					t.Fatalf(
+						"language %v: text error %v, FLAT error %v, want accepted=%t",
+						language.version, textErr, flatErr, want,
+					)
+				}
+			}
+		})
+	}
+}

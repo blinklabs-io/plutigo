@@ -1060,23 +1060,25 @@ func NewMachine[T syn.Eval](
 	if slippage <= 1 {
 		slippage = DefaultSlippage
 	}
+	builtins := chooseBuiltins[T](version, evalContext.ProtoMajor)
+	available := chooseAvailableBuiltins(version, evalContext.ProtoMajor)
+	if evalContext.CIP0206Prototype {
+		builtins, available = withCIP0206Prototype(version, builtins, available)
+	}
 	return &Machine[T]{
 		costs:              evalContext.CostModel,
 		stepCosts:          stepCosts,
-		builtins:           chooseBuiltins[T](version, evalContext.ProtoMajor),
+		builtins:           builtins,
 		builtinNoArgValues: getSharedBuiltinNoArgValues[T](version),
 		costCaches:         evalContext.CostModel.builtinCostCaches(),
-		available: chooseAvailableBuiltins(
-			version,
-			evalContext.ProtoMajor,
-		),
-		slippage:      slippage,
-		stepBatchFits: stepBatchFits(stepCosts, slippage),
-		version:       version,
-		semantics:     evalContext.SemanticsVariant,
-		protoMajor:    evalContext.ProtoMajor,
-		ExBudget:      DefaultExBudget,
-		Logs:          make([]string, 0),
+		available:          available,
+		slippage:           slippage,
+		stepBatchFits:      stepBatchFits(stepCosts, slippage),
+		version:            version,
+		semantics:          evalContext.SemanticsVariant,
+		protoMajor:         evalContext.ProtoMajor,
+		ExBudget:           DefaultExBudget,
+		Logs:               make([]string, 0),
 
 		argHolder:       newArgHolder[T](),
 		frameStack:      make([]stackFrame[T], 0, frameStackInitialCap),
@@ -1120,6 +1122,34 @@ func NewMachine[T syn.Eval](
 		envChunkPos:           0,
 		hasRun:                false,
 	}
+}
+
+// withCIP0206Prototype returns copies of a machine's builtin tables that also
+// admit the CIP-0206 builtins; the tables passed in are shared and stay as they
+// are. A nil available means every non-nil builtin is available.
+func withCIP0206Prototype[T syn.Eval](
+	version lang.LanguageVersion,
+	builtins *Builtins[T],
+	available *[builtin.TotalBuiltinCount]bool,
+) (*Builtins[T], *[builtin.TotalBuiltinCount]bool) {
+	plutusVersion := builtin.LanguageVersionToPlutusVersion(version)
+	all := getSharedBuiltins[T]()
+	opened := *builtins
+	var openedAvailable *[builtin.TotalBuiltinCount]bool
+	if available != nil {
+		cp := *available
+		openedAvailable = &cp
+	}
+	for fn := builtin.DefaultFunction(0); fn < builtin.TotalBuiltinCount; fn++ {
+		if !fn.IsCIP0206PrototypeBuiltin(plutusVersion) {
+			continue
+		}
+		opened[fn] = all[fn]
+		if openedAvailable != nil {
+			openedAvailable[fn] = true
+		}
+	}
+	return &opened, openedAvailable
 }
 
 func chooseBuiltins[T syn.Eval](

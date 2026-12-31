@@ -110,8 +110,7 @@ func mustHex(tb testing.TB, s string) []byte {
 }
 
 // runPQ applies the named builtin to three bytestring constants in a UPLC
-// program. No ledger language exposes unreleased builtins, so the machine's
-// availability gate is opened here.
+// program, on a machine built from evalContext.
 func runPQ(
 	tb testing.TB,
 	evalContext *EvalContext,
@@ -132,8 +131,6 @@ func runPQ(
 		tb.Fatal(err)
 	}
 	machine := NewMachine[syn.DeBruijn](lang.LanguageVersionV3, 0, evalContext)
-	machine.builtins = getSharedBuiltins[syn.DeBruijn]()
-	machine.available = nil
 	before := machine.ExBudget
 	result, err := machine.Run(dbProgram.Term)
 	spent := before.Sub(&machine.ExBudget)
@@ -152,7 +149,12 @@ func runPQ(
 }
 
 func pqDefaultContext() *EvalContext {
-	return NewDefaultEvalContext(lang.LanguageVersionV3, ProtoVersion{Major: 11})
+	evalContext := NewDefaultEvalContext(
+		lang.LanguageVersionV3,
+		ProtoVersion{Major: 11},
+	)
+	evalContext.CIP0206Prototype = true
+	return evalContext
 }
 
 // requirePQFailure requires the builtin itself to have rejected an argument;

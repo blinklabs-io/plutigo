@@ -231,6 +231,31 @@ When adding a new builtin function:
 
 6. Add conformance tests if official tests exist
 
+### CIP-0206 prototype builtins
+
+`verifyMlDsaSignature` and `verifySlhDsaSignature` are unreleased. An
+experimental network opts in by setting both fields; both default to off:
+
+```go
+evalContext, err := cek.NewEvalContext(language, protoVersion, costModelParams)
+if err != nil {
+    return err
+}
+evalContext.CIP0206Prototype = true // machines: cek.NewMachine
+programContext := syn.ProgramContext{
+    LedgerLanguage:   language,
+    ProtocolMajor:    protoVersion.Major,
+    CIP0206Prototype: evalContext.CIP0206Prototype, // decoding and validation
+}
+```
+
+The builtins are then available to PlutusV3 and PlutusV4 at any protocol
+version, never to V1 or V2. It changes which scripts are valid, so every node
+of the network must agree, and any cache keyed on the protocol version and
+cost model must include the setting. Ledger cost-model arrays have no entry for
+these builtins, so they run at the uncalibrated defaults in
+`cek/cost_model_builtins.go`.
+
 ### BLS G1 decompression cache
 
 The G1 uncompress builtin charges its execution cost and checks the exact

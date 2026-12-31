@@ -332,6 +332,15 @@ func (f DefaultFunction) IsAvailableInWithProto(
 	return false
 }
 
+// IsCIP0206PrototypeBuiltin reports whether the CIP-0206 prototype opt-in
+// admits f in the ledger language: the two post-quantum signature builtins, in
+// PlutusV3 and PlutusV4, at any protocol version. Without the opt-in they stay
+// unreleased; see IsAvailableInWithProto.
+func (f DefaultFunction) IsCIP0206PrototypeBuiltin(version PlutusVersion) bool {
+	return (version == PlutusV3 || version == PlutusV4) &&
+		(f == VerifyMlDsaSignature || f == VerifySlhDsaSignature)
+}
+
 // LanguageVersionToPlutusVersion converts a [3]uint32 language version to PlutusVersion.
 // Returns PlutusV1 as default for unrecognized versions.
 func LanguageVersionToPlutusVersion(version [3]uint32) PlutusVersion {

@@ -46,6 +46,14 @@ type EvalContext struct {
 	SemanticsVariant SemanticsVariant
 	Language         lang.LanguageVersion
 	ProtoMajor       uint
+	// CIP0206Prototype is a prototype opt-in for CIP-0206: machines built from
+	// this context run verifyMlDsaSignature and verifySlhDsaSignature in
+	// PlutusV3 and PlutusV4 at any protocol version, costed with uncalibrated
+	// defaults. It changes which scripts are valid, so it is off unless set,
+	// and belongs only on an experimental network whose every node sets it. Set
+	// it before the context is first used. A decoder needs the matching
+	// syn.ProgramContext.CIP0206Prototype.
+	CIP0206Prototype bool
 }
 
 // NewDefaultEvalContext builds an EvalContext using the default cost model

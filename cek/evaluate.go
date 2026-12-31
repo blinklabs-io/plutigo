@@ -64,8 +64,9 @@ func EvaluateText(
 	}
 
 	programContext := syn.ProgramContext{
-		LedgerLanguage: language,
-		ProtocolMajor:  evalCtx.ProtoMajor,
+		LedgerLanguage:   language,
+		ProtocolMajor:    evalCtx.ProtoMajor,
+		CIP0206Prototype: evalCtx.CIP0206Prototype,
 	}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
