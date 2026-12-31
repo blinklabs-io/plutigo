@@ -4321,21 +4321,28 @@ func rotateByteString[T syn.Eval](
 	}
 
 	// Normalize shift value
-	totalBits := big.NewInt(int64(len(bytes) * 8))
-	normalizedShift := new(big.Int).Mod(shift, totalBits)
-	if normalizedShift.Sign() < 0 {
-		normalizedShift.Add(normalizedShift, totalBits)
-	}
-
-	// Convert normalized shift to int64
-	if !normalizedShift.IsInt64() {
-		return nil, &BuiltinError{
-			Code:    ErrCodeOverflow,
-			Builtin: "rotateByteString",
-			Message: "normalized shift too large",
+	totalBits64 := int64(len(bytes) * 8)
+	var normalizedShift64 int64
+	if shift.IsInt64() {
+		normalizedShift64 = shift.Int64() % totalBits64
+		if normalizedShift64 < 0 {
+			normalizedShift64 += totalBits64
 		}
+	} else {
+		totalBits := big.NewInt(totalBits64)
+		normalizedShift := new(big.Int).Mod(shift, totalBits)
+		if normalizedShift.Sign() < 0 {
+			normalizedShift.Add(normalizedShift, totalBits)
+		}
+		if !normalizedShift.IsInt64() {
+			return nil, &BuiltinError{
+				Code:    ErrCodeOverflow,
+				Builtin: "rotateByteString",
+				Message: "normalized shift too large",
+			}
+		}
+		normalizedShift64 = normalizedShift.Int64()
 	}
-	normalizedShift64 := normalizedShift.Int64()
 	if normalizedShift64 > int64(math.MaxInt) ||
 		normalizedShift64 < int64(math.MinInt) {
 		return nil, &BuiltinError{
