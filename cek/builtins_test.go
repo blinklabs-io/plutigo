@@ -24,6 +24,7 @@ import (
 	"math/big"
 	mrand "math/rand"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -4831,6 +4832,34 @@ func TestByteStringToIntegerBuiltin(t *testing.T) {
 
 			if result.Inner.Cmp(big.NewInt(tt.expected)) != 0 {
 				t.Errorf("expected %d, got %v", tt.expected, result.Inner)
+			}
+		})
+	}
+}
+
+func TestByteStringToIntegerBuiltinLittleEndianSizes(t *testing.T) {
+	for _, size := range []int{255, 256, 257, 300} {
+		input := make([]byte, size)
+		for i := range input {
+			input[i] = byte(i*7 + 1)
+		}
+		// Little-endian input: the big-endian form is the reverse
+		reversed := make([]byte, size)
+		for i := range input {
+			reversed[size-1-i] = input[i]
+		}
+		expected := new(big.Int).SetBytes(reversed)
+
+		t.Run(strconv.Itoa(size)+" bytes", func(t *testing.T) {
+			m := newTestMachine()
+			b := newTestBuiltin(builtin.ByteStringToInteger)
+			b = b.ApplyArg(&Constant{&syn.Bool{Inner: false}})
+			b = b.ApplyArg(&Constant{&syn.ByteString{Inner: input}})
+
+			val := evalBuiltin(t, m, b)
+			result := expectInteger(t, expectConstant(t, val))
+			if result.Inner.Cmp(expected) != 0 {
+				t.Errorf("expected %v, got %v", expected, result.Inner)
 			}
 		})
 	}
