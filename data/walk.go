@@ -299,6 +299,9 @@ func copyShallow(pd PlutusData, normalize bool, frame *copyFrame) (PlutusData, b
 }
 
 func copyConstr(v *Constr, normalize bool, frame *copyFrame) (PlutusData, bool) {
+	if v == nil {
+		return v, false
+	}
 	fields := make([]PlutusData, v.NumFields())
 	out := &Constr{fields: fields}
 	if normalize {
@@ -322,6 +325,9 @@ func copyConstr(v *Constr, normalize bool, frame *copyFrame) (PlutusData, bool) 
 }
 
 func copyList(v *List, normalize bool, frame *copyFrame) (PlutusData, bool) {
+	if v == nil {
+		return v, false
+	}
 	items := make([]PlutusData, v.Len())
 	out := &List{items: items}
 	if !normalize {
@@ -335,6 +341,9 @@ func copyList(v *List, normalize bool, frame *copyFrame) (PlutusData, bool) {
 }
 
 func copyMap(v *Map, normalize bool, frame *copyFrame) (*Map, bool) {
+	if v == nil {
+		return v, false
+	}
 	pairs := make([][2]PlutusData, v.Len())
 	out := &Map{pairs: pairs}
 	if !normalize {
@@ -348,6 +357,9 @@ func copyMap(v *Map, normalize bool, frame *copyFrame) (*Map, bool) {
 }
 
 func copyValue(v *Value, normalize bool, frame *copyFrame) (PlutusData, bool) {
+	if v == nil {
+		return v, false
+	}
 	if v.Inner == nil {
 		return &Value{}, false
 	}
