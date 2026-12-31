@@ -745,6 +745,47 @@ var DefaultBuiltinCosts = BuiltinCosts{
 			slope:     26308,
 		}},
 	},
+	// CIP-0206. These are UNCALIBRATED prototype values, not ledger costs.
+	//
+	// One builtin serves several parameter sets and the costing functions see
+	// argument sizes only, so each family is charged for its most expensive
+	// set: ML-DSA-87 (ML-DSA-44 is overcharged about 2.5 times) and
+	// SLH-DSA-SHA2-128s. The cost is linear in the message length in 8-byte
+	// words, like verifyEd25519Signature, with constant memory.
+	//
+	// Derivation: each constant is the time ratio to plutigo's uncached
+	// Ed25519 verification times the verifyEd25519Signature default above
+	// (intercept 53384111, slope 14333). Median ns/op of
+	// go test ./cek/ -run '^$' -bench 'BenchmarkPQ' -cpu 1 -count 5 on a
+	// shared Neoverse-N1 (arm64) with go1.27.4:
+	//
+	//	message bytes      0       32     1024    16384
+	//	Ed25519       200576   198724   199477   263753
+	//	ML-DSA-44     227415   227569   232177   293862
+	//	ML-DSA-65     356883   356488   360843   422570
+	//	ML-DSA-87     568000   567334   571481   632892
+	//	SLH-DSA-128s  355412   355055   353076   375346
+	//
+	// Intercept: the larger ratio at 0 and 32 bytes, rounded up to a million.
+	// ML-DSA 567334/198724 = 2.855, giving 152.4M; SLH-DSA 355055/198724 =
+	// 1.787, giving 95.4M.
+	// Slope: ns per word from 32 to 16384 bytes (2044 words) over Ed25519's
+	// 31.81, rounded up to a thousand. ML-DSA (worst 32.43) gives 14612;
+	// SLH-DSA (9.93) gives 4473.
+	builtin.VerifyMlDsaSignature: &CostingFunc[Arguments]{
+		mem: &ConstantCost{10},
+		cpu: &ThreeLinearInY{LinearCost{
+			intercept: 153000000,
+			slope:     15000,
+		}},
+	},
+	builtin.VerifySlhDsaSignature: &CostingFunc[Arguments]{
+		mem: &ConstantCost{10},
+		cpu: &ThreeLinearInY{LinearCost{
+			intercept: 96000000,
+			slope:     5000,
+		}},
+	},
 	// String functions
 	builtin.AppendString: &CostingFunc[Arguments]{
 		mem: &AddedSizesModel{AddedSizes{

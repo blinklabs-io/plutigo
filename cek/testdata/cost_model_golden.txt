@@ -106,6 +106,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v1_variantB ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000176, Cpu:1000175}, ccase:ExBudget{Mem:1000178, Cpu:1000177}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -214,6 +216,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v1_variantD ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000176, Cpu:1000175}, ccase:ExBudget{Mem:1000178, Cpu:1000177}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -322,6 +326,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v2_variantA ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000186, Cpu:1000185}, ccase:ExBudget{Mem:1000188, Cpu:1000187}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -430,6 +436,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v2_variantB ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000186, Cpu:1000185}, ccase:ExBudget{Mem:1000188, Cpu:1000187}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -538,6 +546,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v2_variantD ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000186, Cpu:1000185}, ccase:ExBudget{Mem:1000188, Cpu:1000187}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -646,6 +656,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000338} cpu=&ConstantCost{c:1000337}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000345, slope:1000346}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000343, slope:1000344}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000349, slope:1000350}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000347, slope:1000348}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v3_variantC ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000194, Cpu:1000193}, ccase:ExBudget{Mem:1000196, Cpu:1000195}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -754,6 +766,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000356} cpu=&ConstantCost{c:1000355}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000363, slope:1000364}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000361, slope:1000362}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000367, slope:1000368}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000365, slope:1000366}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v3_variantE ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000194, Cpu:1000193}, ccase:ExBudget{Mem:1000196, Cpu:1000195}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -862,6 +876,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000356} cpu=&ConstantCost{c:1000355}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000363, slope:1000364}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000361, slope:1000362}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000367, slope:1000368}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000365, slope:1000366}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v4_variantC ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000194, Cpu:1000193}, ccase:ExBudget{Mem:1000196, Cpu:1000195}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -970,6 +986,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000356} cpu=&ConstantCost{c:1000355}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000363, slope:1000364}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000361, slope:1000362}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000367, slope:1000368}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000365, slope:1000366}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === synthetic_v4_variantE ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:1000030, Cpu:1000029}, variable:ExBudget{Mem:1000032, Cpu:1000031}, constant:ExBudget{Mem:1000022, Cpu:1000021}, lambda:ExBudget{Mem:1000028, Cpu:1000027}, delay:ExBudget{Mem:1000024, Cpu:1000023}, force:ExBudget{Mem:1000026, Cpu:1000025}, apply:ExBudget{Mem:1000018, Cpu:1000017}, constr:ExBudget{Mem:1000194, Cpu:1000193}, ccase:ExBudget{Mem:1000196, Cpu:1000195}, builtin:ExBudget{Mem:1000020, Cpu:1000019}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1000002, slope:1000003}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:1000000, slope:1000001}}
@@ -1078,6 +1096,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:1000356} cpu=&ConstantCost{c:1000355}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000363, slope:1000364}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000361, slope:1000362}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000367, slope:1000368}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:1000365, slope:1000366}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === real_v1_variantA ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:100, Cpu:100}, variable:ExBudget{Mem:100, Cpu:29773}, constant:ExBudget{Mem:100, Cpu:29773}, lambda:ExBudget{Mem:100, Cpu:29773}, delay:ExBudget{Mem:100, Cpu:29773}, force:ExBudget{Mem:100, Cpu:29773}, apply:ExBudget{Mem:100, Cpu:29773}, constr:ExBudget{Mem:100, Cpu:16000}, ccase:ExBudget{Mem:100, Cpu:16000}, builtin:ExBudget{Mem:100, Cpu:29773}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1, slope:1}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:197209, slope:0}}
@@ -1186,6 +1206,8 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:10} cpu=&ConstantCost{c:129043}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:32, slope:32}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:335279, slope:57077}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:32, slope:36}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:345402, slope:57932}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}
 === real_v3_variantC ===
 machineCosts: MachineCosts{startup:ExBudget{Mem:100, Cpu:100}, variable:ExBudget{Mem:100, Cpu:16000}, constant:ExBudget{Mem:100, Cpu:16000}, lambda:ExBudget{Mem:100, Cpu:16000}, delay:ExBudget{Mem:100, Cpu:16000}, force:ExBudget{Mem:100, Cpu:16000}, apply:ExBudget{Mem:100, Cpu:16000}, constr:ExBudget{Mem:100, Cpu:16000}, ccase:ExBudget{Mem:100, Cpu:16000}, builtin:ExBudget{Mem:100, Cpu:16000}}
 builtin[  0] addInteger                               mem=&MaxSizeModel{MaxSize:MaxSize{intercept:1, slope:1}} cpu=&MaxSizeModel{MaxSize:MaxSize{intercept:100788, slope:420}}
@@ -1294,3 +1316,5 @@ builtin[102] policies                                 mem=&LinearInX{LinearCost:
 builtin[103] assetCount                               mem=&ConstantCost{c:9223372036854775807} cpu=&ConstantCost{c:9223372036854775807}
 builtin[104] keepPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:9223372036854775807, slope:9223372036854775807}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:9223372036854775807, slope:9223372036854775807}}
 builtin[105] dropPolicies                             mem=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:9223372036854775807, slope:9223372036854775807}} cpu=&MultipliedSizesModel{MultipliedSizes:MultipliedSizes{intercept:9223372036854775807, slope:9223372036854775807}}
+builtin[106] verifyMlDsaSignature                     mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:15000, intercept:153000000}}
+builtin[107] verifySlhDsaSignature                    mem=&ConstantCost{c:10} cpu=&ThreeLinearInY{LinearCost:LinearCost{slope:5000, intercept:96000000}}

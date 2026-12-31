@@ -215,8 +215,8 @@ func TestBatch7DefinitionsMatchPlutusSpec(t *testing.T) {
 			}
 		})
 	}
-	if _, err := FromByte(106); err == nil {
-		t.Fatal("FromByte(106) succeeded, want DefaultFunctionNotFound")
+	if _, err := FromByte(108); err == nil {
+		t.Fatal("FromByte(108) succeeded, want DefaultFunctionNotFound")
 	}
 }
 

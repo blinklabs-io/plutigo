@@ -172,6 +172,10 @@ var builtinIntroducedIn = [TotalBuiltinCount]PlutusVersion{
 	DropPolicies:    PlutusV4,
 	// Unreleased builtins - defined but not yet available on mainnet
 	DropList: PlutusVUnreleased,
+	// CIP-0206. In no availability batch, so no protocol version exposes them
+	// to any ledger language.
+	VerifyMlDsaSignature:  PlutusVUnreleased,
+	VerifySlhDsaSignature: PlutusVUnreleased,
 }
 
 // VanRossemProtoVersion is the Cardano protocol major version at which batch 6

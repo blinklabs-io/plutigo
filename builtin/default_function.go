@@ -164,6 +164,11 @@ const (
 	AssetCount      DefaultFunction = 103
 	KeepPolicies    DefaultFunction = 104
 	DropPolicies    DefaultFunction = 105
+
+	// Post-quantum signature verification (CIP-0206). Upstream Plutus has not
+	// reserved these tags.
+	VerifyMlDsaSignature  DefaultFunction = 106
+	VerifySlhDsaSignature DefaultFunction = 107
 )
 
 var Builtins map[string]DefaultFunction = map[string]DefaultFunction{
@@ -295,14 +300,16 @@ var Builtins map[string]DefaultFunction = map[string]DefaultFunction{
 	"valueContains": ValueContains,
 
 	// Value/Data conversion builtins
-	"valueData":       ValueData,
-	"unValueData":     UnValueData,
-	"scaleValue":      ScaleValue,
-	"multiIndexArray": MultiIndexArray,
-	"policies":        Policies,
-	"assetCount":      AssetCount,
-	"keepPolicies":    KeepPolicies,
-	"dropPolicies":    DropPolicies,
+	"valueData":             ValueData,
+	"unValueData":           UnValueData,
+	"scaleValue":            ScaleValue,
+	"multiIndexArray":       MultiIndexArray,
+	"policies":              Policies,
+	"assetCount":            AssetCount,
+	"keepPolicies":          KeepPolicies,
+	"dropPolicies":          DropPolicies,
+	"verifyMlDsaSignature":  VerifyMlDsaSignature,
+	"verifySlhDsaSignature": VerifySlhDsaSignature,
 }
 
 var defaultFunctionForceCount = [TotalBuiltinCount]uint{
@@ -424,14 +431,16 @@ var defaultFunctionForceCount = [TotalBuiltinCount]uint{
 	UnionValue:                  0,
 	ValueContains:               0,
 	// Value/Data conversion
-	ValueData:       0,
-	UnValueData:     0,
-	ScaleValue:      0,
-	MultiIndexArray: 1,
-	Policies:        0,
-	AssetCount:      0,
-	KeepPolicies:    0,
-	DropPolicies:    0,
+	ValueData:             0,
+	UnValueData:           0,
+	ScaleValue:            0,
+	MultiIndexArray:       1,
+	Policies:              0,
+	AssetCount:            0,
+	KeepPolicies:          0,
+	DropPolicies:          0,
+	VerifyMlDsaSignature:  0,
+	VerifySlhDsaSignature: 0,
 }
 
 func (f DefaultFunction) ForceCount() uint {
@@ -557,14 +566,16 @@ var defaultFunctionArity = [TotalBuiltinCount]uint{
 	UnionValue:                  2,
 	ValueContains:               2,
 	// Value/Data conversion
-	ValueData:       1,
-	UnValueData:     1,
-	ScaleValue:      2,
-	MultiIndexArray: 2,
-	Policies:        1,
-	AssetCount:      1,
-	KeepPolicies:    2,
-	DropPolicies:    2,
+	ValueData:             1,
+	UnValueData:           1,
+	ScaleValue:            2,
+	MultiIndexArray:       2,
+	Policies:              1,
+	AssetCount:            1,
+	KeepPolicies:          2,
+	DropPolicies:          2,
+	VerifyMlDsaSignature:  3,
+	VerifySlhDsaSignature: 3,
 }
 
 func (f DefaultFunction) Arity() uint {
@@ -690,14 +701,16 @@ var defaultFunctionToString = [TotalBuiltinCount]string{
 	UnionValue:                  "unionValue",
 	ValueContains:               "valueContains",
 	// Value/Data conversion
-	ValueData:       "valueData",
-	UnValueData:     "unValueData",
-	ScaleValue:      "scaleValue",
-	MultiIndexArray: "multiIndexArray",
-	Policies:        "policies",
-	AssetCount:      "assetCount",
-	KeepPolicies:    "keepPolicies",
-	DropPolicies:    "dropPolicies",
+	ValueData:             "valueData",
+	UnValueData:           "unValueData",
+	ScaleValue:            "scaleValue",
+	MultiIndexArray:       "multiIndexArray",
+	Policies:              "policies",
+	AssetCount:            "assetCount",
+	KeepPolicies:          "keepPolicies",
+	DropPolicies:          "dropPolicies",
+	VerifyMlDsaSignature:  "verifyMlDsaSignature",
+	VerifySlhDsaSignature: "verifySlhDsaSignature",
 }
 
 func (f DefaultFunction) String() string {
@@ -708,7 +721,7 @@ func (f DefaultFunction) String() string {
 const MinDefaultFunction = 0
 
 // MaxDefaultFunction is the largest DefaultFunction tag value
-const MaxDefaultFunction = 105
+const MaxDefaultFunction = 107
 
 // TotalBuiltinCount is the total number of builtin functions
 const TotalBuiltinCount = MaxDefaultFunction + 1

@@ -37,6 +37,7 @@
 // Cryptographic operations:
 //   - Sha2_256, Sha3_256, Blake2b_256, Blake2b_224, Keccak_256, Ripemd_160
 //   - VerifyEd25519Signature, VerifyEcdsaSecp256k1Signature, VerifySchnorrSecp256k1Signature
+//   - VerifyMlDsaSignature, VerifySlhDsaSignature (CIP-0206, unreleased)
 //   - BLS12-381 operations (G1, G2, pairing)
 //
 // String operations:

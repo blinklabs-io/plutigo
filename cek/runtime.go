@@ -238,6 +238,9 @@ func newBuiltins[T syn.Eval]() Builtins[T] {
 		builtin.AssetCount:      assetCount[T],
 		builtin.KeepPolicies:    keepPolicies[T],
 		builtin.DropPolicies:    dropPolicies[T],
+		// Post-quantum signatures
+		builtin.VerifyMlDsaSignature:  verifyMlDsaSignature[T],
+		builtin.VerifySlhDsaSignature: verifySlhDsaSignature[T],
 	}
 }
 
