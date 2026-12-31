@@ -4219,22 +4219,15 @@ func shiftByteString[T syn.Eval](
 
 	// Check if shift exceeds total bits - return all zeros
 	totalBitsInt := int64(len(bytes) * 8)
-	totalBitsBig := big.NewInt(totalBitsInt)
-	absShift := new(big.Int).Abs(shift)
-	if absShift.Cmp(totalBitsBig) >= 0 {
+	if !shift.IsInt64() {
 		result := make([]byte, len(bytes))
 		return &Constant{&syn.ByteString{Inner: result}}, nil
 	}
-
-	// Convert shift to int
-	if !shift.IsInt64() {
-		return nil, &BuiltinError{
-			Code:    ErrCodeOverflow,
-			Builtin: "shiftByteString",
-			Message: "shift value too large",
-		}
-	}
 	shift64 := shift.Int64()
+	if shift64 <= -totalBitsInt || shift64 >= totalBitsInt {
+		result := make([]byte, len(bytes))
+		return &Constant{&syn.ByteString{Inner: result}}, nil
+	}
 	if shift64 > int64(math.MaxInt) || shift64 < int64(math.MinInt) {
 		return nil, &BuiltinError{
 			Code:    ErrCodeOverflow,
