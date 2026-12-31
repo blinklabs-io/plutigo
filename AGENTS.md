@@ -6,7 +6,7 @@ This document provides comprehensive guidance for AI agents working on the pluti
 
 ```bash
 # Verify environment
-go version          # Must be 1.27.4 or newer (see go.mod)
+go version          # Must be 1.27.5 or newer (see go.mod)
 make test           # Run all tests
 golangci-lint run   # Lint check
 ```

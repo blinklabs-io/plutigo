@@ -28,7 +28,7 @@ For organization-wide contributing guidelines (conventional commits, DCO sign-of
 
 ### Prerequisites
 
-- **Go 1.27.4+**
+- **Go 1.27.5+**
 - **make** - Build automation
 - **git** - Version control
 

@@ -181,7 +181,7 @@ must use the ledger language rather than infer it from the UPLC program header.
 
 ### Prerequisites
 
-- Go 1.27.4+
+- Go 1.27.5+
 - make
 
 ### Setup
