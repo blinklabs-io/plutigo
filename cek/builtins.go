@@ -2656,7 +2656,7 @@ func serialiseData[T syn.Eval](m *Machine[T], b *Builtin[T]) (Value[T], error) {
 	// script constant or a ledger argument remembers its original
 	// definite/indefinite choices for re-encoding fidelity, so serialise
 	// the normalized form.
-	encoded, err := data.Encode(data.Normalize(arg1))
+	encoded, err := data.Encode(data.NormalizeShared(arg1))
 	if err != nil {
 		return nil, err
 	}
