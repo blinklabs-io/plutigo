@@ -364,7 +364,8 @@ type encodeFrame struct {
 func appendPlutusDataCBOR(buf *bytes.Buffer, pd PlutusData) error {
 	stack := make([]encodeFrame, 0, 16)
 	for {
-		frame, err := appendCBORShallow(buf, pd)
+		var frame encodeFrame
+		hasFrame, err := appendCBORShallow(buf, pd, &frame)
 		if err != nil {
 			if n := len(stack); n > 0 {
 				top := &stack[n-1]
@@ -372,8 +373,13 @@ func appendPlutusDataCBOR(buf *bytes.Buffer, pd PlutusData) error {
 			}
 			return err
 		}
-		if frame != nil {
-			stack = append(stack, *frame)
+		if hasFrame {
+			if len(stack) == cap(stack) {
+				grown := make([]encodeFrame, len(stack), 2*cap(stack))
+				copy(grown, stack)
+				stack = grown
+			}
+			stack = append(stack, frame)
 		}
 		for {
 			if len(stack) == 0 {
@@ -394,51 +400,57 @@ func appendPlutusDataCBOR(buf *bytes.Buffer, pd PlutusData) error {
 
 // appendCBORShallow writes pd, or for a container only its head, and returns
 // the frame that writes the container's children.
-func appendCBORShallow(buf *bytes.Buffer, pd PlutusData) (*encodeFrame, error) {
+func appendCBORShallow(buf *bytes.Buffer, pd PlutusData, frame *encodeFrame) (bool, error) {
 	switch v := pd.(type) {
 	case *List:
 		if v != nil {
-			return v.appendCBORHead(buf), nil
+			v.appendCBORHead(buf, frame)
+			return true, nil
 		}
 	case List:
-		return v.appendCBORHead(buf), nil
+		v.appendCBORHead(buf, frame)
+		return true, nil
 	case *Map:
 		if v != nil {
-			return v.appendCBORHead(buf), nil
+			v.appendCBORHead(buf, frame)
+			return true, nil
 		}
 	case Map:
-		return v.appendCBORHead(buf), nil
+		v.appendCBORHead(buf, frame)
+		return true, nil
 	case *Constr:
 		if v != nil {
-			return v.appendCBORHead(buf)
+			err := v.appendCBORHead(buf, frame)
+			return err == nil, err
 		}
 	case Constr:
-		return v.appendCBORHead(buf)
+		err := v.appendCBORHead(buf, frame)
+		return err == nil, err
 	case *Integer:
 		if v != nil && v.Inner != nil {
 			appendIntegerCBOR(buf, v.Inner)
-			return nil, nil
+			return false, nil
 		}
 	case Integer:
 		if v.Inner != nil {
 			appendIntegerCBOR(buf, v.Inner)
-			return nil, nil
+			return false, nil
 		}
 	case *ByteString:
 		if v != nil {
 			appendDataByteString(buf, v.Inner)
-			return nil, nil
+			return false, nil
 		}
 	case ByteString:
 		appendDataByteString(buf, v.Inner)
-		return nil, nil
+		return false, nil
 	}
 	encoded, err := cborMarshal(pd)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	buf.Write(encoded)
-	return nil, nil
+	return false, nil
 }
 
 // arrayFrame writes the head of a CBOR array of items and returns the frame
@@ -450,14 +462,15 @@ func arrayFrame(
 	items []PlutusData,
 	useIndef bool,
 	desc string,
-) *encodeFrame {
+	frame *encodeFrame,
+) {
 	useIndef = useIndef && len(items) > 0
 	if useIndef {
 		buf.WriteByte(CborTypeArray | CborIndefFlag)
 	} else {
 		appendCBORHead(buf, CborTypeArray, uint64(len(items)))
 	}
-	return &encodeFrame{
+	*frame = encodeFrame{
 		children: childFrame{items: items},
 		indef:    useIndef,
 		desc:     desc,
