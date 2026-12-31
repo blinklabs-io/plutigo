@@ -3593,39 +3593,27 @@ func integerToByteString[T syn.Eval](
 		return value, nil
 	}
 
-	// Convert integer to bytes (big-endian by default in Go)
-	bytes := input.Bytes()
+	needed := (input.BitLen() + 7) / 8
 
 	// Check if bytes exceed specified size
-	if sizeInt64 != 0 && len(bytes) > sizeUnwrapped {
+	if sizeInt64 != 0 && needed > sizeUnwrapped {
 		return nil, &BuiltinError{
 			Code:    ErrCodeInvalidArgument,
 			Builtin: "integerToByteString",
 			Message: fmt.Sprintf(
 				"size %d too small, need %d",
-				sizeUnwrapped, len(bytes),
+				sizeUnwrapped, needed,
 			),
 		}
 	}
 
-	// Handle padding
-	if sizeUnwrapped > 0 {
-		paddingSize := sizeUnwrapped - len(bytes)
-		padding := make([]byte, paddingSize)
-
-		if endianness {
-			// Big-endian: padding | bytes
-			bytes = append(padding, bytes...) //nolint:makezero
-		} else {
-			// Little-endian: bytes | padding
-			// Reverse bytes for little-endian
-			for i, j := 0, len(bytes)-1; i < j; i, j = i+1, j-1 {
-				bytes[i], bytes[j] = bytes[j], bytes[i]
-			}
-			bytes = append(bytes, padding...)
-		}
-	} else if !endianness {
-		// Little-endian with zero size: reverse bytes
+	outputSize := sizeUnwrapped
+	if outputSize == 0 {
+		outputSize = needed
+	}
+	bytes := make([]byte, outputSize)
+	input.FillBytes(bytes)
+	if !endianness {
 		for i, j := 0, len(bytes)-1; i < j; i, j = i+1, j-1 {
 			bytes[i], bytes[j] = bytes[j], bytes[i]
 		}
@@ -4237,22 +4225,15 @@ func shiftByteString[T syn.Eval](
 
 	// Check if shift exceeds total bits - return all zeros
 	totalBitsInt := int64(len(bytes) * 8)
-	totalBitsBig := big.NewInt(totalBitsInt)
-	absShift := new(big.Int).Abs(shift)
-	if absShift.Cmp(totalBitsBig) >= 0 {
+	if !shift.IsInt64() {
 		result := make([]byte, len(bytes))
 		return &Constant{&syn.ByteString{Inner: result}}, nil
 	}
-
-	// Convert shift to int
-	if !shift.IsInt64() {
-		return nil, &BuiltinError{
-			Code:    ErrCodeOverflow,
-			Builtin: "shiftByteString",
-			Message: "shift value too large",
-		}
-	}
 	shift64 := shift.Int64()
+	if shift64 <= -totalBitsInt || shift64 >= totalBitsInt {
+		result := make([]byte, len(bytes))
+		return &Constant{&syn.ByteString{Inner: result}}, nil
+	}
 	if shift64 > int64(math.MaxInt) || shift64 < int64(math.MinInt) {
 		return nil, &BuiltinError{
 			Code:    ErrCodeOverflow,
