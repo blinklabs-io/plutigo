@@ -1310,7 +1310,9 @@ func consByteString[T syn.Eval](
 		firstByte = byte(intVal)
 	}
 
-	res := append([]byte{firstByte}, arg2...)
+	res := make([]byte, len(arg2)+1)
+	res[0] = firstByte
+	copy(res[1:], arg2)
 
 	value := &Constant{&syn.ByteString{
 		Inner: res,
