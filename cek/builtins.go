@@ -3657,7 +3657,13 @@ func byteStringToInteger[T syn.Eval](
 		newInt.SetBytes(bytes)
 	} else {
 		// Little-endian: reverse bytes before conversion
-		reversed := make([]byte, len(bytes))
+		var smallReversed [256]byte
+		var reversed []byte
+		if len(bytes) > len(smallReversed) {
+			reversed = make([]byte, len(bytes))
+		} else {
+			reversed = smallReversed[:len(bytes)]
+		}
 
 		for i, j := 0, len(bytes)-1; i < len(bytes); i, j = i+1, j-1 {
 			reversed[i] = bytes[j]
