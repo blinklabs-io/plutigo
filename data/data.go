@@ -120,7 +120,7 @@ func (c Constr) MarshalCBOR() ([]byte, error) {
 
 // appendCBORHead writes the constructor's tag and the head of its fields
 // array, and returns the frame that writes the fields.
-func (c Constr) appendCBORHead(buf *bytes.Buffer) (*encodeFrame, error) {
+func (c Constr) appendCBORHead(buf *bytes.Buffer, frame *encodeFrame) error {
 	constrTag := c.Tag
 	if constrTag == nil {
 		constrTag = new(big.Int)
@@ -150,11 +150,12 @@ func (c Constr) appendCBORHead(buf *bytes.Buffer) (*encodeFrame, error) {
 		appendCBORHead(buf, CborTypeArray, 2)
 		encodedTag, err := cborMarshal(constrTag)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		buf.Write(encodedTag)
 	}
-	return arrayFrame(buf, c.Fields(), useIndef, "Constr field"), nil
+	arrayFrame(buf, c.Fields(), useIndef, "Constr field", frame)
+	return nil
 }
 
 func (c Constr) Clone() PlutusData {
@@ -323,7 +324,7 @@ func (m Map) MarshalCBOR() ([]byte, error) {
 
 // appendCBORHead writes the map's head and returns the frame that writes
 // its pairs.
-func (m Map) appendCBORHead(buf *bytes.Buffer) *encodeFrame {
+func (m Map) appendCBORHead(buf *bytes.Buffer, frame *encodeFrame) {
 	// Default to definite-length encoding to match Haskell's canonical CBOR.
 	// If useIndef is explicitly set, honor it.
 	indef := m.hdr.useIndef()
@@ -333,7 +334,7 @@ func (m Map) appendCBORHead(buf *bytes.Buffer) *encodeFrame {
 	} else {
 		appendCBORHead(buf, CborTypeMap, uint64(m.Len()))
 	}
-	return &encodeFrame{
+	*frame = encodeFrame{
 		children: childFrame{pairs: m.Pairs()},
 		indef:    useIndef,
 		desc:     "map",
@@ -801,7 +802,7 @@ func (l List) MarshalCBOR() ([]byte, error) {
 
 // appendCBORHead writes the list's head and returns the frame that writes
 // its items.
-func (l List) appendCBORHead(buf *bytes.Buffer) *encodeFrame {
+func (l List) appendCBORHead(buf *bytes.Buffer, frame *encodeFrame) {
 	// Determine whether to use indefinite-length encoding.
 	// If useIndef is explicitly set, honor it; otherwise default to
 	// Haskell's cborg behavior: indefinite for non-empty, definite for empty.
@@ -809,7 +810,7 @@ func (l List) appendCBORHead(buf *bytes.Buffer) *encodeFrame {
 	if indef := l.hdr.useIndef(); indef != nil {
 		useIndef = *indef
 	}
-	return arrayFrame(buf, l.Items(), useIndef, "list item")
+	arrayFrame(buf, l.Items(), useIndef, "list item", frame)
 }
 
 func (l List) Clone() PlutusData {
