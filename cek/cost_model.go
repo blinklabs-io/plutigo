@@ -189,21 +189,37 @@ func iconstantExMem(c syn.IConstant) func() ExMem {
 
 // numBytesAsWordsExMem is the reference's NumBytesCostedAsNumWords size of
 // a requested byte count n: ((|n| - 1) div 8) + 1 words, so 0 for n = 0,
-// saturated to the int64 range like the reference's SatInt.
+// saturated to ExMem's platform int range like the reference's SatInt.
 func numBytesAsWordsExMem(n *big.Int) func() ExMem {
 	return func() ExMem {
-		if n.Sign() == 0 {
-			return 0
-		}
-		words := new(big.Int).Abs(n)
-		words.Sub(words, big.NewInt(1))
-		words.Rsh(words, 3)
-		words.Add(words, big.NewInt(1))
-		if !words.IsInt64() || words.Int64() > math.MaxInt {
-			return ExMem(math.MaxInt)
-		}
-		return ExMem(words.Int64())
+		return numBytesAsWordsValue(n, math.MaxInt)
 	}
+}
+
+func numBytesAsWordsValue(n *big.Int, maxInt int) ExMem {
+	bitLen := n.BitLen()
+	if bitLen == 0 {
+		return 0
+	}
+	if bitLen <= 63 {
+		words := (n.Uint64() + 7) / 8
+		if words > uint64(maxInt) {
+			return ExMem(maxInt)
+		}
+		return ExMem(words)
+	}
+	// A 67-bit magnitude needs at least 2^63 words, beyond ExMem's range.
+	if bitLen >= 67 {
+		return ExMem(maxInt)
+	}
+	words := new(big.Int).Abs(n)
+	words.Sub(words, big.NewInt(1))
+	words.Rsh(words, 3)
+	words.Add(words, big.NewInt(1))
+	if !words.IsInt64() || words.Int64() > int64(maxInt) {
+		return ExMem(maxInt)
+	}
+	return ExMem(words.Int64())
 }
 
 // Return a function so we can have lazy
