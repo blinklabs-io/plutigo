@@ -617,6 +617,10 @@ func appendIntegerCBOR(buf *bytes.Buffer, n *big.Int) {
 		appendCBORHead(buf, CborTypeUnsignedInt, n.Uint64())
 		return
 	}
+	if n.IsInt64() {
+		appendCBORHead(buf, CborTypeNegativeInt, uint64(^n.Int64()))
+		return
+	}
 	tag := byte(cborTagPositiveBignum)
 	major := CborTypeUnsignedInt
 	magnitude := n

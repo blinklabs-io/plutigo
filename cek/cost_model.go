@@ -192,8 +192,16 @@ func iconstantExMem(c syn.IConstant) func() ExMem {
 // saturated to the int64 range like the reference's SatInt.
 func numBytesAsWordsExMem(n *big.Int) func() ExMem {
 	return func() ExMem {
-		if n.Sign() == 0 {
+		bitLen := n.BitLen()
+		if bitLen == 0 {
 			return 0
+		}
+		if bitLen <= 63 {
+			return ExMem((n.Uint64() + 7) / 8)
+		}
+		// A 67-bit magnitude needs at least 2^63 words, beyond ExMem's range.
+		if bitLen >= 67 {
+			return ExMem(math.MaxInt)
 		}
 		words := new(big.Int).Abs(n)
 		words.Sub(words, big.NewInt(1))
