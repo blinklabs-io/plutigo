@@ -27,20 +27,30 @@ func TestNumBytesAsWordsBoundaries(t *testing.T) {
 		big.NewInt(0), big.NewInt(1), big.NewInt(8), big.NewInt(9),
 		big.NewInt(-1), big.NewInt(-8), big.NewInt(-9),
 		big.NewInt(math.MaxInt64), big.NewInt(math.MinInt64),
+		new(big.Int).Lsh(big.NewInt(1), 34),
+		new(big.Int).Lsh(big.NewInt(1), 35),
+		new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 35)),
 		new(big.Int).Lsh(big.NewInt(1), 64),
 		new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 66), big.NewInt(8)),
 		new(big.Int).Lsh(big.NewInt(1), 66),
 		new(big.Int).Lsh(big.NewInt(1), 160),
 	}
-	for _, n := range values {
-		abs := new(big.Int).Abs(n)
-		want := new(big.Int).Add(abs, big.NewInt(7))
-		want.Rsh(want, 3)
-		if !want.IsInt64() {
-			want.SetInt64(math.MaxInt64)
-		}
-		if got := numBytesAsWordsExMem(n)(); got != ExMem(want.Int64()) {
-			t.Errorf("n=%s: got %d, want %d", n, got, want.Int64())
+	for _, maxInt := range []int{math.MaxInt32, math.MaxInt} {
+		for _, n := range values {
+			abs := new(big.Int).Abs(n)
+			want := new(big.Int).Add(abs, big.NewInt(7))
+			want.Rsh(want, 3)
+			if want.Cmp(big.NewInt(int64(maxInt))) > 0 {
+				want.SetInt64(int64(maxInt))
+			}
+			if got := numBytesAsWordsValue(n, maxInt); got != ExMem(want.Int64()) {
+				t.Errorf("limit=%d n=%s: got %d, want %d", maxInt, n, got, want.Int64())
+			}
+			if maxInt == math.MaxInt {
+				if got := numBytesAsWordsExMem(n)(); got != ExMem(want.Int64()) {
+					t.Errorf("n=%s: got %d, want %d", n, got, want.Int64())
+				}
+			}
 		}
 	}
 }

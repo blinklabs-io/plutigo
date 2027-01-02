@@ -26,7 +26,7 @@ func BenchmarkNegativeIntegerEncode(b *testing.B) {
 		name string
 		n    int64
 	}{
-		{"small", -42}, {"uint64_boundary", -1 << 63},
+		{"small", -42}, {"int64_min", -1 << 63},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			value := NewInteger(big.NewInt(tc.n))
